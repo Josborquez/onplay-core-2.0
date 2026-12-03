@@ -52,6 +52,8 @@
 | R-034 | 2026-09-22 | Etapa 6 / Compras | Factura de Black Faerie (Accesorios Tcg SpA) no tenía lector: el importe trae IVA aunque el unitario es neto | En producción desde el 2026-09-22 |
 | R-035 | 2026-09-22 | Backoffice (V6 Alta de snack) | La categoría mostraba el árbol completo; faltaba crear una subcategoría ahí mismo; formulario pegado a la izquierda | En producción desde el 2026-09-22 |
 | R-036 | 2026-09-22 | Análisis comercial (canales, margen, inventario) | El dueño no podía ver cuánto aporta cada canal ni cuánto vale el inventario; el reporte solo sumaba ventas POS por usuario | En producción desde el 2026-09-22 (build `01a0caac…`) |
+| R-037 | 2026-12-03 | Operación (Hostinger, producción) | El proceso se dormía ~50 veces al día (cron de `/salud` cada 300 s contra un corte por inactividad de 300 s): sync abortadas y un respaldo saltado; faltan las variables SMTP en producción; salida de build guardada en `dist` | Cron desfasado y ajuste de build corregidos; **SMTP pendiente del dueño** |
+| R-038 | 2026-12-03 | Dependencias vulnerables (escáner de Hostinger, 51 avisos) | `nodemailer`, `fastify`, `@fastify/static`, `fast-jwt` en runtime; `vitest`/`vite` en desarrollo | Ver detalle |
 
 ---
 
@@ -413,6 +415,22 @@
 - **En staging** el 2026-09-22 (build `01a0caa8…`, migración aplicada sola); pantallas V28 «Canales de venta» (/admin/reportes/canales) y V29 «Valor del inventario» (/admin/inventario/valor), revisadas en Chrome con datos de desarrollo.
 - **En producción** el 2026-09-22 a las 19:53 UTC (build `01a0caac…`, respaldo previo automático y migración `r036_analisis_comercial` aplicada sola; `/admin/reportes/canales` y `/admin/inventario/valor` responden, la API rechaza sin sesión y el mostrador sigue en pie).
 - **Pendiente:** carga histórica analítica de pedidos web (agendada, §10 de la spec 14) y ver un reembolso real de Woo.
+
+### R-037 · Producción se dormía y reiniciaba; correo sin configurar; ajuste de build
+
+- **Fecha:** 2026-12-03. **Estado:** Corregido en el panel (cron y ajuste de build); **abierto — depende del dueño** lo del correo. **Dónde se vio:** revisión del panel por la API de Hostinger (conector) y `/salud` de ambos sitios, a pedido del dueño.
+- **Qué pasaba:** LiteSpeed termina el proceso Node tras 300 s sin peticiones (`lsnode: no request in 300 seconds, exit.`) y el cron de cuenta que pide `/salud` corre cada 5 minutos = 300 s exactos, así que perdía la carrera: en 3,5 días (30-11 → 03-12) 181 salidas y 186 arranques. Consecuencias medidas en el log: 41 arranques con «corridas de sync abortadas por el barrido de arranque» y **sin «respaldo generado» el 02-12** (sí el 01-12 y el 03-12).
+- **Corrección:** segundo cron de cuenta desfasado `2-59/5 * * * *` al mismo `https://core.onplaygames.cl/salud` (uid `YtrriFOzJ4`; el original `*/5` sigue): nunca pasan más de 3 minutos sin petición. Sin cambio de código.
+- **Ajuste de build:** producción tenía guardado directorio de salida `dist` (el último build corrió con `.` enviado a mano); con `dist` el proceso no arranca (10 §16). Guardado ahora `.`, igual que staging.
+- **Correo (R-032) apagado en producción:** `GET /api/v1/auth/recuperar` → `disponible:false`; al panel de producción le faltan `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `URL_PUBLICA` (staging las tiene). El dueño indica que son los mismos valores de staging, pero la API de Hostinger no devuelve los valores (siempre `********`) y solo permite reemplazar el conjunto completo, así que no se pueden copiar desde aquí sin arriesgar las otras 24 variables: **se agregan a mano en el panel** (`URL_PUBLICA=https://core.onplaygames.cl`, no la de staging).
+- **De paso:** ninguno de los dos sitios tiene Git conectado (ambos se despliegan con `core20.zip`); el README decía «cada push a `main` despliega».
+
+### R-038 · Dependencias vulnerables (segunda ronda)
+
+- **Fecha:** 2026-12-03. **Origen:** escáner de Hostinger sobre producción: 51 avisos (2 críticos, 9 altos) en 17 paquetes.
+- **Runtime:** `nodemailer` 9.1.1 → **10.6.3** (GHSA-prgh-xp8r-p3m5; el único cambio incompatible de la 10 es exigir Node ≥ 20), `fastify` 5.12.3 → 5.12.8, `@fastify/static` 10.1.3 → 10.1.12, `@fastify/jwt` 10.2.2 → 10.2.9 (`fast-jwt` ≥ 6.3.4, GHSA-x937-hj6v-793p), `@fastify/cookie` 11.1.5, `fast-uri`. Sin cambios de código.
+- **Desarrollo/build:** `vitest` 3.2.7 → **5.1.2** (los dos críticos eran `tinypool`, solo tests), `vite` 6.4.3 → 6.4.6 (sigue siendo la misma que usa vitest), `react`/`react-router-dom` al último parche.
+- **Verificación:** `npm audit` = 0 (también con dev); typecheck limpio; 205 tests pasan (4 del migrador saltados: sin MariaDB local en ese momento); `npm run build` limpio.
 
 ---
 

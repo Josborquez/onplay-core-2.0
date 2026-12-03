@@ -59,7 +59,7 @@ npm test          # vitest: dominio, woo-client, API y el migrador (contra la Ma
 | Archivo de inicio | `dist/servidor.mjs` |
 | Gestor de paquetes | npm |
 
-Fuente: repositorio Git conectado en el panel (cada push a `main` despliega) o zip subido a `public_html`. Variables de entorno desde el panel (sección Web App). Al arrancar, el proceso:
+Fuente: zip subido a `public_html` (`core20.zip` = `git archive`) y build lanzado desde el panel; hoy ninguno de los dos sitios tiene Git conectado (si se conecta, cada push a la rama despliega). Variables de entorno desde el panel (sección Web App). Al arrancar, el proceso:
 
 1. lee el entorno (falta `DATABASE_URL` o `JWT_SECRET` → sale con código 1 y mensaje claro);
 2. **migra** con el migrador propio (`src/api/arranque/migrador.ts`): aplica los `migration.sql` de Prisma con el cliente de consultas sobre la misma tabla `_prisma_migrations`, con candado `GET_LOCK` y **respaldo automático previo** si hay pendientes; si una migración falla, el proceso **no escucha**;
