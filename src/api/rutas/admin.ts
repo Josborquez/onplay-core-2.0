@@ -14,6 +14,8 @@ import { generarRespaldo, listarRespaldos, rutaRespaldo } from '../arranque/resp
 
 const ROLES = ['vendedor', 'encargado', 'admin'] as const;
 type Rol = (typeof ROLES)[number];
+/** Firma los movimientos de las corridas automáticas (semilla); no es una cuenta de persona. */
+const EMAIL_SISTEMA = 'sistema@onplay.cl';
 
 export default async function rutasAdmin(app: FastifyInstance) {
   const soloAdmin = app.requiereRol('admin');
@@ -101,24 +103,107 @@ export default async function rutasAdmin(app: FastifyInstance) {
     },
   );
 
-  app.patch<{ Params: { id: string }; Body: { activo?: boolean; rol?: Rol; nombre?: string } }>(
+  // R-039: ficha de un usuario para el diálogo de Sistema → Usuarios. Solo lectura: la cuenta,
+  // sus últimos ingresos (Auditoria `entrar`, R-026) y lo que ha vendido.
+  app.get<{ Params: { id: string } }>('/admin/usuarios/:id', { preHandler: soloAdmin }, async (req, reply) => {
+    const u = await prisma.usuario.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, nombre: true, email: true, rol: true, activo: true, debeCambiarClave: true, creadoEn: true },
+    });
+    if (!u) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
+    const hace30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [entradas, completadas, ultimos30, anuladas, ultimas] = await Promise.all([
+      prisma.auditoria.findMany({
+        where: { usuarioId: u.id, entidad: 'usuario', entidadId: u.id, accion: 'entrar' },
+        orderBy: { creadoEn: 'desc' },
+        take: 30,
+        select: { id: true, creadoEn: true, valorNuevo: true },
+      }),
+      prisma.venta.aggregate({ where: { usuarioId: u.id, estado: 'completada' }, _count: true, _sum: { total: true }, _min: { creadoEn: true }, _max: { creadoEn: true } }),
+      prisma.venta.aggregate({ where: { usuarioId: u.id, estado: 'completada', creadoEn: { gte: hace30 } }, _count: true, _sum: { total: true } }),
+      prisma.venta.count({ where: { usuarioId: u.id, estado: 'anulada' } }),
+      prisma.venta.findMany({
+        where: { usuarioId: u.id },
+        orderBy: { creadoEn: 'desc' },
+        take: 20,
+        select: { id: true, folio: true, creadoEn: true, total: true, estado: true, clienteNombre: true, cliente: { select: { nombre: true } } },
+      }),
+    ]);
+    const ingresos = entradas.map((e) => {
+      const v = (e.valorNuevo ?? {}) as { exito?: boolean; ip?: string; agente?: string };
+      return { id: e.id, creadoEn: e.creadoEn, exito: v.exito === true, ip: v.ip ?? null, agente: v.agente ?? null };
+    });
+    return {
+      usuario: { ...u, esSistema: u.email === EMAIL_SISTEMA },
+      ingresos,
+      ultimoIngreso: ingresos.find((i) => i.exito)?.creadoEn ?? null,
+      ventas: {
+        cantidad: completadas._count,
+        total: completadas._sum.total ?? 0,
+        cantidad30: ultimos30._count,
+        total30: ultimos30._sum.total ?? 0,
+        anuladas,
+        primera: completadas._min.creadoEn,
+        ultima: completadas._max.creadoEn,
+        ultimas: ultimas.map((v) => ({ id: v.id, folio: v.folio, creadoEn: v.creadoEn, total: v.total, estado: v.estado, cliente: v.cliente?.nombre ?? v.clienteNombre ?? null })),
+      },
+    };
+  });
+
+  // R-039: clave olvidada sin depender del correo. Genera una clave de un solo uso que se muestra
+  // UNA vez al admin; el usuario debe cambiarla al entrar. Los enlaces de recuperación abiertos mueren.
+  app.post<{ Params: { id: string } }>('/admin/usuarios/:id/reiniciar-clave', { preHandler: soloAdmin }, async (req, reply) => {
+    const u = await prisma.usuario.findUnique({ where: { id: req.params.id } });
+    if (!u) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
+    if (u.email === EMAIL_SISTEMA) return reply.code(422).send({ error: 'USUARIO_SISTEMA' });
+    const password = randomBytes(9).toString('base64url');
+    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    await prisma.$transaction(async (tx) => {
+      await tx.usuario.update({ where: { id: u.id }, data: { passwordHash, debeCambiarClave: true } });
+      await tx.recuperacionClave.updateMany({ where: { usuarioId: u.id, usadoEn: null }, data: { usadoEn: new Date() } });
+      await tx.auditoria.create({
+        data: {
+          usuarioId: req.user.sub,
+          entidad: 'usuario',
+          entidadId: u.id,
+          accion: 'editar',
+          valorAnterior: { debeCambiarClave: u.debeCambiarClave },
+          valorNuevo: { clave: 'reiniciada por un administrador', debeCambiarClave: true },
+        },
+      });
+    });
+    // Solo se muestra una vez, aquí. No se guarda en ningún lado.
+    return { usuario: { id: u.id, nombre: u.nombre, email: u.email }, passwordTemporal: password };
+  });
+
+  app.patch<{ Params: { id: string }; Body: { activo?: boolean; rol?: Rol; nombre?: string; email?: string } }>(
     '/admin/usuarios/:id',
     {
       preHandler: soloAdmin,
       schema: {
         body: {
           type: 'object',
-          properties: { activo: { type: 'boolean' }, rol: { type: 'string', enum: [...ROLES] }, nombre: { type: 'string', minLength: 1, maxLength: 120 } },
+          properties: {
+            activo: { type: 'boolean' },
+            rol: { type: 'string', enum: [...ROLES] },
+            nombre: { type: 'string', minLength: 1, maxLength: 120 },
+            email: { type: 'string', format: 'email' },
+          },
         },
       },
     },
     async (req, reply) => {
       const u = await prisma.usuario.findUnique({ where: { id: req.params.id } });
       if (!u) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
+      if (u.email === EMAIL_SISTEMA) return reply.code(422).send({ error: 'USUARIO_SISTEMA' });
       if (u.id === req.user.sub && (req.body.activo === false || (req.body.rol && req.body.rol !== 'admin'))) {
         return reply.code(422).send({ error: 'NO_PUEDES_DEGRADARTE' });
       }
-      const data = { activo: req.body.activo, rol: req.body.rol, nombre: req.body.nombre };
+      if (req.body.email && req.body.email !== u.email) {
+        const otro = await prisma.usuario.findUnique({ where: { email: req.body.email } });
+        if (otro) return reply.code(409).send({ error: 'EMAIL_YA_EXISTE' });
+      }
+      const data = { activo: req.body.activo, rol: req.body.rol, nombre: req.body.nombre?.trim(), email: req.body.email };
       const actualizado = await prisma.$transaction(async (tx) => {
         const r = await tx.usuario.update({ where: { id: u.id }, data });
         await tx.auditoria.create({
@@ -127,8 +212,8 @@ export default async function rutasAdmin(app: FastifyInstance) {
             entidad: 'usuario',
             entidadId: u.id,
             accion: 'editar',
-            valorAnterior: { activo: u.activo, rol: u.rol, nombre: u.nombre },
-            valorNuevo: { activo: r.activo, rol: r.rol, nombre: r.nombre },
+            valorAnterior: { activo: u.activo, rol: u.rol, nombre: u.nombre, email: u.email },
+            valorNuevo: { activo: r.activo, rol: r.rol, nombre: r.nombre, email: r.email },
           },
         });
         return r;

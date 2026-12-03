@@ -1,11 +1,12 @@
 // 2.0 §5.5 — «Sistema»: lo que antes eran comandos de terminal, ahora dentro de la pantalla
 // Sincronización (sin pantalla nueva): estado de migraciones, respaldos (generar y descargar),
-// usuarios (crear y activar/desactivar, H1 mínimo) y renumeración IND- (R-010). Solo admin.
+// usuarios (R-039: `Usuarios.tsx`, ficha en diálogo) y renumeración IND- (R-010). Solo admin.
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorApi, api, descargar } from '../../api.js';
-import { Banner, Boton, Campo, Cargando, Insignia } from '../../components/base.js';
+import { Banner, Boton, Cargando, Insignia } from '../../components/base.js';
 import { useConfirmar } from '../../components/Confirmar.js';
 import { fecha, hora } from '../../utils/formato.js';
+import { Usuarios } from './Usuarios.js';
 
 interface Migraciones {
   directorio: string;
@@ -23,16 +24,6 @@ interface Respaldos {
   respaldos: { id: string; bytes: number; creadoEn: string }[];
 }
 
-interface UsuarioAdmin {
-  id: string;
-  nombre: string;
-  email: string;
-  rol: 'vendedor' | 'encargado' | 'admin';
-  activo: boolean;
-  debeCambiarClave: boolean;
-  creadoEn: string;
-}
-
 interface ResumenRenumeracion {
   dryRun: boolean;
   totalInd: number;
@@ -43,12 +34,6 @@ interface ResumenRenumeracion {
   muestra: { de: string; a: string }[];
 }
 
-const ROLES: { valor: UsuarioAdmin['rol']; etiqueta: string }[] = [
-  { valor: 'vendedor', etiqueta: 'Vendedor' },
-  { valor: 'encargado', etiqueta: 'Encargado' },
-  { valor: 'admin', etiqueta: 'Administrador' },
-];
-
 function kb(bytes: number): string {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 }
@@ -57,20 +42,16 @@ export function Sistema({ usuarioActualId }: { usuarioActualId: string }) {
   const confirmar = useConfirmar();
   const [migraciones, setMigraciones] = useState<Migraciones | null>(null);
   const [respaldos, setRespaldos] = useState<Respaldos | null>(null);
-  const [usuarios, setUsuarios] = useState<UsuarioAdmin[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [nuevo, setNuevo] = useState({ email: '', nombre: '', rol: 'vendedor' as UsuarioAdmin['rol'] });
-  const [claveInicial, setClaveInicial] = useState<{ email: string; clave: string } | null>(null);
   const [renumeracion, setRenumeracion] = useState<ResumenRenumeracion | null>(null);
 
   const cargar = useCallback(async () => {
     try {
-      const [m, r, u] = await Promise.all([api<Migraciones>('/admin/migraciones'), api<Respaldos>('/admin/respaldos'), api<{ usuarios: UsuarioAdmin[] }>('/admin/usuarios')]);
+      const [m, r] = await Promise.all([api<Migraciones>('/admin/migraciones'), api<Respaldos>('/admin/respaldos')]);
       setMigraciones(m);
       setRespaldos(r);
-      setUsuarios(u.usuarios);
     } catch {
       setError('No se pudo leer el estado del sistema.');
     }
@@ -101,27 +82,6 @@ export function Sistema({ usuarioActualId }: { usuarioActualId: string }) {
       await cargar();
     });
 
-  const crearUsuario = () =>
-    correr('usuario', async () => {
-      const r = await api<{ usuario: UsuarioAdmin; passwordInicial: string | null }>('/admin/usuarios', { method: 'POST', body: JSON.stringify(nuevo) });
-      setClaveInicial(r.passwordInicial ? { email: r.usuario.email, clave: r.passwordInicial } : null);
-      setNuevo({ email: '', nombre: '', rol: 'vendedor' });
-      await cargar();
-    });
-
-  const conmutarActivo = (u: UsuarioAdmin) =>
-    correr(`activo:${u.id}`, async () => {
-      const seguro = await confirmar({
-        titulo: `¿${u.activo ? 'Desactivar' : 'Activar'} a ${u.nombre}?`,
-        cuerpo: u.activo ? `${u.email} no podrá entrar hasta que se vuelva a activar. Sus ventas y registros no se tocan.` : `${u.email} volverá a poder entrar con su clave.`,
-        accion: u.activo ? 'Desactivar' : 'Activar',
-        tono: u.activo ? 'peligro' : 'principal',
-      });
-      if (!seguro) return;
-      await api(`/admin/usuarios/${u.id}`, { method: 'PATCH', body: JSON.stringify({ activo: !u.activo }) });
-      await cargar();
-    });
-
   const renumerar = (dryRun: boolean) =>
     correr('renumerar', async () => {
       if (!dryRun) {
@@ -138,7 +98,8 @@ export function Sistema({ usuarioActualId }: { usuarioActualId: string }) {
 
   return (
     <section className="mt-6">
-      <h2 className="mb-3 text-cuerpo font-semibold text-lab">Sistema</h2>
+      <Usuarios usuarioActualId={usuarioActualId} />
+      <h2 className="mb-3 mt-6 text-cuerpo font-semibold text-lab">Mantenimiento</h2>
       {error ? (
         <div className="mb-3">
           <Banner tono="peligro">{error}</Banner>
@@ -149,7 +110,7 @@ export function Sistema({ usuarioActualId }: { usuarioActualId: string }) {
           <Banner tono="ok">{aviso}</Banner>
         </div>
       ) : null}
-      {migraciones === null || respaldos === null || usuarios === null ? (
+      {migraciones === null || respaldos === null ? (
         <Cargando />
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
@@ -197,65 +158,6 @@ export function Sistema({ usuarioActualId }: { usuarioActualId: string }) {
                 ))}
               </ul>
             )}
-          </div>
-
-          <div className="rounded-tarjeta bg-bg p-4 shadow-tarjeta">
-            <p className="text-cuerpo font-semibold text-lab">Usuarios</p>
-            <ul className="mt-2 divide-y divide-sep rounded-campo border border-sep">
-              {usuarios.map((u) => (
-                <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-chico text-lab">
-                      {u.nombre} <span className="text-lab2">· {u.email}</span>
-                    </p>
-                    <p className="text-chico text-lab2">
-                      {ROLES.find((r) => r.valor === u.rol)?.etiqueta ?? u.rol}
-                      {!u.activo ? ' · inactivo' : ''}
-                      {u.debeCambiarClave ? ' · debe cambiar la clave' : ''}
-                    </p>
-                  </div>
-                  {u.id !== usuarioActualId ? (
-                    <div className="w-[120px]">
-                      <Boton variante={u.activo ? 'peligro' : 'secundario'} cargando={ocupado === `activo:${u.id}`} onClick={() => void conmutarActivo(u)}>
-                        {u.activo ? 'Desactivar' : 'Activar'}
-                      </Boton>
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            <form
-              className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_150px_auto] sm:items-end"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void crearUsuario();
-              }}
-            >
-              <Campo etiqueta="Correo" type="email" value={nuevo.email} onChange={(e) => setNuevo({ ...nuevo, email: e.target.value })} required />
-              <Campo etiqueta="Nombre" value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} required />
-              <label className="flex flex-col gap-1 text-chico text-lab2">
-                Rol
-                <select className="h-tactil rounded-campo border border-sep bg-bg px-3 text-cuerpo text-lab" value={nuevo.rol} onChange={(e) => setNuevo({ ...nuevo, rol: e.target.value as UsuarioAdmin['rol'] })}>
-                  {ROLES.map((r) => (
-                    <option key={r.valor} value={r.valor}>
-                      {r.etiqueta}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="w-[120px]">
-                <Boton type="submit" variante="principal" cargando={ocupado === 'usuario'}>
-                  Crear
-                </Boton>
-              </div>
-            </form>
-            {claveInicial ? (
-              <div className="mt-3">
-                <Banner tono="alerta">
-                  Clave inicial de {claveInicial.email}: <span className="num font-semibold">{claveInicial.clave}</span> — se muestra solo una vez; deberá cambiarla al entrar.
-                </Banner>
-              </div>
-            ) : null}
           </div>
 
           <div className="rounded-tarjeta bg-bg p-4 shadow-tarjeta">

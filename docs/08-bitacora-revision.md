@@ -54,6 +54,7 @@
 | R-036 | 2026-09-22 | Análisis comercial (canales, margen, inventario) | El dueño no podía ver cuánto aporta cada canal ni cuánto vale el inventario; el reporte solo sumaba ventas POS por usuario | En producción desde el 2026-09-22 (build `01a0caac…`) |
 | R-037 | 2026-12-03 | Operación (Hostinger, producción) | El proceso se dormía ~50 veces al día (cron de `/salud` cada 300 s contra un corte por inactividad de 300 s): sync abortadas y un respaldo saltado; faltan las variables SMTP en producción; salida de build guardada en `dist` | Cron desfasado y ajuste de build corregidos; **SMTP pendiente del dueño** |
 | R-038 | 2026-12-03 | Dependencias vulnerables (escáner de Hostinger, 51 avisos) | `nodemailer`, `fastify`, `@fastify/static`, `fast-jwt` en runtime; `vitest`/`vite` en desarrollo | En producción desde el 2026-12-03 (build `01a23d3c…`) |
+| R-039 | 2026-12-03 | Sistema → Usuarios | Solo se podía crear y activar/desactivar; no había cómo reiniciar una clave olvidada sin correo, ni ver ingresos ni ventas de un usuario | Hecho en local |
 
 ---
 
@@ -433,6 +434,13 @@
 - **Verificación:** `npm audit` = 0 (también con dev); typecheck limpio; 205 tests pasan (4 del migrador saltados: sin MariaDB local en ese momento); `npm run build` limpio.
 - **En staging** el 2026-12-03 a las 18:47 UTC (build `01a23d3b…`): `/salud` ok, rutas protegidas 401, login inválido 401, token `alg:none` 401, `/.env` 403, `recuperar` disponible. **En producción** a las 18:50 UTC (build `01a23d3c…`): mismas pruebas, sin errores en el log tras el arranque. El zip se generó con `git archive HEAD -- . ':(exclude)core20.zip' ':(exclude)docs/pdf'` (0,8 MB en vez de 10 MB: el `core20.zip` versionado viajaba dentro de sí mismo).
 - **Pendiente:** enviar un correo de recuperación real en staging para confirmar `nodemailer` 10 contra Titan (no se probó: exige un correo de usuario real).
+
+### R-039 · Usuarios: ficha en modal, reiniciar clave, ingresos y ventas
+
+- **Fecha:** 2026-12-03. **Estado:** Hecho en local. **Origen:** el dueño no pudo cambiar su propia clave en producción (correo de recuperación sin configurar, R-037) y pide «en Sistema → Usuarios un CRUD tipo modal con la información de la cuenta, reiniciar clave, login y ventas realizadas por el usuario». Funcionalidad nueva fuera de las specs (P1): se acepta por tamaño y porque cierra H1; solo admin.
+- **API (`src/api/rutas/admin.ts`):** `GET /admin/usuarios/:id` (cuenta + últimos 30 ingresos desde Auditoria `entrar` de R-026 + resumen y últimas 20 ventas); `PATCH /admin/usuarios/:id` acepta también `email` (409 `EMAIL_YA_EXISTE`); `POST /admin/usuarios/:id/reiniciar-clave` genera una clave de un solo uso (se muestra una vez, `debeCambiarClave=true`, invalida los enlaces de recuperación abiertos, auditado). El usuario `sistema@onplay.cl` no se edita ni se le reinicia la clave (422 `USUARIO_SISTEMA`). Nada se borra (P9): «eliminar» es desactivar.
+- **Web:** `src/web/pantallas/admin/Usuarios.tsx` — tabla con menú por fila y diálogo con pestañas Cuenta / Ingresos / Ventas; alta en el mismo diálogo. Reemplaza la tarjeta de usuarios de `Sistema.tsx`.
+- **Verificación (local):** por HTTP: la clave vieja deja de servir (401) y la temporal entra con `debeCambiarClave`; vendedor → 403 en la ficha y en el reinicio; correo duplicado → 409; `sistema@onplay.cl` → 422 en reinicio y edición; un admin no puede quitarse el rol (422); ficha con ingresos (éxito/fallo, IP) y ventas (cantidad, total, 30 días, anuladas aparte, últimas 20). En Chrome: tabla, menú por fila, ficha con sus tres pestañas, confirmación y diálogo de clave temporal, alta. 209 tests y build limpios. Sin tests nuevos: no hay reglas de dominio nuevas, solo rutas.
 
 ---
 
