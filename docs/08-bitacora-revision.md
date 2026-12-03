@@ -53,7 +53,7 @@
 | R-035 | 2026-09-22 | Backoffice (V6 Alta de snack) | La categoría mostraba el árbol completo; faltaba crear una subcategoría ahí mismo; formulario pegado a la izquierda | En producción desde el 2026-09-22 |
 | R-036 | 2026-09-22 | Análisis comercial (canales, margen, inventario) | El dueño no podía ver cuánto aporta cada canal ni cuánto vale el inventario; el reporte solo sumaba ventas POS por usuario | En producción desde el 2026-09-22 (build `01a0caac…`) |
 | R-037 | 2026-12-03 | Operación (Hostinger, producción) | El proceso se dormía ~50 veces al día (cron de `/salud` cada 300 s contra un corte por inactividad de 300 s): sync abortadas y un respaldo saltado; faltan las variables SMTP en producción; salida de build guardada en `dist` | Cron desfasado y ajuste de build corregidos; **SMTP pendiente del dueño** |
-| R-038 | 2026-12-03 | Dependencias vulnerables (escáner de Hostinger, 51 avisos) | `nodemailer`, `fastify`, `@fastify/static`, `fast-jwt` en runtime; `vitest`/`vite` en desarrollo | Ver detalle |
+| R-038 | 2026-12-03 | Dependencias vulnerables (escáner de Hostinger, 51 avisos) | `nodemailer`, `fastify`, `@fastify/static`, `fast-jwt` en runtime; `vitest`/`vite` en desarrollo | En producción desde el 2026-12-03 (build `01a23d3c…`) |
 
 ---
 
@@ -431,6 +431,8 @@
 - **Runtime:** `nodemailer` 9.1.1 → **10.6.3** (GHSA-prgh-xp8r-p3m5; el único cambio incompatible de la 10 es exigir Node ≥ 20), `fastify` 5.12.3 → 5.12.8, `@fastify/static` 10.1.3 → 10.1.12, `@fastify/jwt` 10.2.2 → 10.2.9 (`fast-jwt` ≥ 6.3.4, GHSA-x937-hj6v-793p), `@fastify/cookie` 11.1.5, `fast-uri`. Sin cambios de código.
 - **Desarrollo/build:** `vitest` 3.2.7 → **5.1.2** (los dos críticos eran `tinypool`, solo tests), `vite` 6.4.3 → 6.4.6 (sigue siendo la misma que usa vitest), `react`/`react-router-dom` al último parche.
 - **Verificación:** `npm audit` = 0 (también con dev); typecheck limpio; 205 tests pasan (4 del migrador saltados: sin MariaDB local en ese momento); `npm run build` limpio.
+- **En staging** el 2026-12-03 a las 18:47 UTC (build `01a23d3b…`): `/salud` ok, rutas protegidas 401, login inválido 401, token `alg:none` 401, `/.env` 403, `recuperar` disponible. **En producción** a las 18:50 UTC (build `01a23d3c…`): mismas pruebas, sin errores en el log tras el arranque. El zip se generó con `git archive HEAD -- . ':(exclude)core20.zip' ':(exclude)docs/pdf'` (0,8 MB en vez de 10 MB: el `core20.zip` versionado viajaba dentro de sí mismo).
+- **Pendiente:** enviar un correo de recuperación real en staging para confirmar `nodemailer` 10 contra Titan (no se probó: exige un correo de usuario real).
 
 ---
 
