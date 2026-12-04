@@ -55,7 +55,7 @@
 | R-037 | 2026-12-03 | Operación (Hostinger, producción) | El proceso se dormía ~50 veces al día (cron de `/salud` cada 300 s contra un corte por inactividad de 300 s): sync abortadas y un respaldo saltado; faltan las variables SMTP en producción; salida de build guardada en `dist` | Cron desfasado y ajuste de build corregidos; **SMTP pendiente del dueño** |
 | R-038 | 2026-12-03 | Dependencias vulnerables (escáner de Hostinger, 51 avisos) | `nodemailer`, `fastify`, `@fastify/static`, `fast-jwt` en runtime; `vitest`/`vite` en desarrollo | En producción desde el 2026-12-03 (build `01a23d3c…`) |
 | R-039 | 2026-12-03 | Sistema → Usuarios | Solo se podía crear y activar/desactivar; no había cómo reiniciar una clave olvidada sin correo, ni ver ingresos ni ventas de un usuario | En producción desde el 2026-12-03 (build `01a23d62…`) |
-| R-040 | 2026-12-04 | Sistema → Usuarios | Crear un usuario no enviaba ningún correo (la clave temporal solo se veía en pantalla) y no había botón «Eliminar» | En curso |
+| R-040 | 2026-12-04 | Sistema → Usuarios | Crear un usuario no enviaba ningún correo (la clave temporal solo se veía en pantalla) y no había botón «Eliminar» | En producción desde 2026-12-04 |
 
 ---
 
@@ -445,7 +445,7 @@
 
 ### R-040 · Usuarios: correo de bienvenida al crear y botón «Eliminar»
 
-- **Fecha:** 2026-12-04. **Estado:** En curso. **Origen:** el dueño agregó `URL_PUBLICA` en producción (`GET /auth/recuperar` → `disponible:true`) y pide revisar el correo al crear una cuenta de Encargado y un botón de eliminar en `/admin/sistema`.
+- **Fecha:** 2026-12-04. **Estado:** En staging (build `01a2410e…` a las 12:37 UTC) y **en producción** (build `01a24110…` a las 12:40 UTC): en ambos `/salud` ok con migraciones al día (el migrador aplicó `r040_usuario_eliminado`), rutas nuevas 401 sin sesión, `recuperar` disponible. **Origen:** el dueño agregó `URL_PUBLICA` en producción (`GET /auth/recuperar` → `disponible:true`) y pide revisar el correo al crear una cuenta de Encargado y un botón de eliminar en `/admin/sistema`.
 - **Qué pasaba:** `POST /admin/usuarios` nunca envió correo: solo devolvía la clave temporal para mostrarla una vez. Y «eliminar» no existía (solo desactivar, P9).
 - **Correo de bienvenida:** al crear, si el correo está configurado, se envía a la persona un enlace de un solo uso para elegir su clave (misma tabla `RecuperacionClave` y misma pantalla `/restablecer`; vale 48 h). La respuesta trae `correo: 'enviado' | 'fallo' | 'sin_configurar'` (se espera el resultado del SMTP para decirlo con verdad) y la clave temporal se sigue mostrando como plan B. `POST /admin/usuarios/:id/invitar` reenvía el enlace.
 - **Eliminar (sin romper P9):** `DELETE /admin/usuarios/:id` es una baja lógica: `eliminadoEn` (migración `r040_usuario_eliminado`, aditiva), `activo=false`, enlaces abiertos anulados y el correo queda libre para reutilizarse (se guarda como `eliminado-<id>:<correo>`; el original queda en Auditoria). El usuario desaparece de la lista; sus ventas, turnos y auditoría siguen intactos y con su nombre. No se puede eliminar a uno mismo ni a `sistema@onplay.cl`.
