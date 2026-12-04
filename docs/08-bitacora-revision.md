@@ -56,7 +56,7 @@
 | R-038 | 2026-12-03 | Dependencias vulnerables (escáner de Hostinger, 51 avisos) | `nodemailer`, `fastify`, `@fastify/static`, `fast-jwt` en runtime; `vitest`/`vite` en desarrollo | En producción desde el 2026-12-03 (build `01a23d3c…`) |
 | R-039 | 2026-12-03 | Sistema → Usuarios | Solo se podía crear y activar/desactivar; no había cómo reiniciar una clave olvidada sin correo, ni ver ingresos ni ventas de un usuario | En producción desde el 2026-12-03 (build `01a23d62…`) |
 | R-040 | 2026-12-04 | Sistema → Usuarios | Crear un usuario no enviaba ningún correo (la clave temporal solo se veía en pantalla) y no había botón «Eliminar» | En producción desde 2026-12-04 |
-| R-041 | 2026-12-04 | Mostrador (accesos rápidos, «Cartas Magic») | La categoría solo mostraba 60 productos y obligaba a elegir subcategoría; no se podía ver la carta en grande | En curso |
+| R-041 | 2026-12-04 | Mostrador (accesos rápidos, «Cartas Magic») | La categoría solo mostraba 60 productos y obligaba a elegir subcategoría; no se podía ver la carta en grande | En producción desde 2026-12-04 |
 
 ---
 
@@ -456,7 +456,7 @@
 
 ### R-041 · Mostrador: paginación en los accesos rápidos y carta en grande
 
-- **Fecha:** 2026-12-04. **Estado:** En curso. **Origen:** el dueño, en el mostrador de producción, pestaña «Cartas Magic»: pide paginación para recorrer las cartas y que al hacer clic sobre una carta se agrande.
+- **Fecha:** 2026-12-04. **Estado:** En staging (build `01a241a3…` a las 15:20 UTC) y **en producción** (build `01a241a5…` a las 15:22 UTC); `/salud` ok en ambos. **Origen:** el dueño, en el mostrador de producción, pestaña «Cartas Magic»: pide paginación para recorrer las cartas y que al hacer clic sobre una carta se agrande.
 - **Qué pasaba:** `AccesoRapido.tsx` cortaba la categoría en 60 productos («Se muestran 60 de N… usa el buscador») y, con más de 60, exigía elegir una subcategoría antes de mostrar nada. La imagen solo se veía como miniatura de 40 px en la vista de lista.
 - **Corrección (solo web, contra el caché local; sigue funcionando sin conexión):** páginas de 60 con «Anterior / Siguiente» y «Página X de Y» sobre la categoría completa o la subcategoría elegida («Todo» vuelve a estar siempre); un filtro de texto dentro de la categoría. La tarjeta de la grilla muestra la imagen del producto cuando existe; clic en la imagen (grilla o lista) abre la carta en grande con nombre, código, precio, stock y «Agregar a la venta». El resto de la tarjeta y el «+» siguen agregando con un clic.
 - **De paso:** el foco permanente del buscador (`Buscador.tsx`) ya no se roba el foco de un diálogo abierto por otro componente.
