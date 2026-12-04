@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 export type NombreIcono =
   | 'mostrador'
   | 'misVentas'
+  | 'eventos'
   | 'inventario'
   | 'compras'
   | 'ventas'
@@ -35,6 +36,12 @@ const TRAZOS: Record<NombreIcono, ReactNode> = {
     <>
       <rect x="3" y="9" width="18" height="11" rx="2" />
       <path d="M7 9V5h10v4M3 14h18M8 17h3" />
+    </>
+  ),
+  eventos: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18M8 3v4M16 3v4M12 13.5l1.1 2.2 2.4.3-1.8 1.7.5 2.3-2.2-1.2-2.2 1.2.5-2.3-1.8-1.7 2.4-.3z" />
     </>
   ),
   misVentas: (

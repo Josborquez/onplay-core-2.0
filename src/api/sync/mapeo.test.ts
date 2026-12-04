@@ -50,6 +50,11 @@ describe('mapearOnplaygames (§6.3: tabla explícita, gana la primera)', () => {
     expect(r).toEqual({ categoriaSlug: 'accesorios', tipo: 'accesorio', juego: null, activo: true });
   });
 
+  it('R-042: las entradas de onplay.cl son eventos ACTIVOS (se cobran en el mesón)', () => {
+    const r = mapearOnplay([cat(9, 'entradas')], new Map());
+    expect(r).toEqual({ categoriaSlug: 'eventos', tipo: 'evento', juego: null, activo: true });
+  });
+
   it('eventos entran INACTIVOS (E5 los tomará)', () => {
     const r = mapearOnplaygames([cat(5, 'eventos-tcg')]);
     expect(r.tipo).toBe('evento');

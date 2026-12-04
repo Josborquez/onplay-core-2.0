@@ -442,6 +442,54 @@ async function procesarItem(
   return 'creado';
 }
 
+// ---------- importación puntual por id (R-042) ----------
+
+/**
+ * Trae al catálogo productos concretos del canal sin esperar la corrida: mismas reglas que
+ * `importarCanal` (mapeo, SKU, hash). Lo usa «Eventos» para poder cobrar una entrada recién creada.
+ */
+export async function importarProductosPorIds(
+  canalId: CanalWoo,
+  ids: number[],
+): Promise<{ creados: number; actualizados: number; omitidos: number; errores: string[] }> {
+  const cfg = entorno.canales[canalId];
+  if (!cfg.url || !cfg.ck || !cfg.cs) throw new Error(`Canal ${canalId} sin credenciales configuradas (WOO_*).`);
+  const cliente = new ClienteWoo({ url: cfg.url, ck: cfg.ck, cs: cfg.cs, soloLectura: entorno.syncSoloLectura });
+  const categorias = await prisma.categoria.findMany({ select: { id: true, slug: true } });
+  const ctx: ContextoImportacion = {
+    canalId,
+    dryRun: false,
+    categoriaPorSlug: new Map(categorias.map((c) => [c.slug, c.id])),
+    reservador: new ReservadorSku(false),
+    skusVistos: new Set(),
+    externoSkusVistos: new Set(),
+    ...(await interruptoresDelCanal(canalId)),
+  };
+  let arbol = new Map<number, CategoriaWoo>();
+  if (canalId === 'onplay_cl') arbol = new Map((await cliente.listarCategorias()).map((c) => [c.id, c]));
+  const mapear = (cats: CategoriaDeProductoWoo[]): ResultadoMapeo =>
+    canalId === 'onplay_cl' ? mapearOnplay(cats, arbol) : mapearOnplaygames(cats);
+
+  const salida = { creados: 0, actualizados: 0, omitidos: 0, errores: [] as string[] };
+  for (const p of await cliente.listarProductosPorIds(ids)) {
+    if (p.status !== 'publish') {
+      salida.errores.push(`producto ${p.id} no está publicado en el canal`);
+      continue;
+    }
+    try {
+      for (const item of await construirItems(p, cliente, mapear)) {
+        const r = await procesarItem(item, ctx);
+        if (r === 'creado') salida.creados += 1;
+        else if (r === 'actualizado') salida.actualizados += 1;
+        else salida.omitidos += 1;
+      }
+    } catch (e) {
+      salida.errores.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return salida;
+}
+
 // ---------- detección de duplicados entre canales (§6.6, parte del importador) ----------
 
 export async function marcarDuplicados(): Promise<number> {

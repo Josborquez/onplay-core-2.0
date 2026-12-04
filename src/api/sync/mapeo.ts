@@ -42,6 +42,11 @@ export function mapearOnplay(
   categorias: CategoriaDeProductoWoo[],
   arbol: Map<number, CategoriaWoo>,
 ): ResultadoMapeo {
+  // R-042: las entradas del plugin «Onplay Eventos» son productos ocultos de la categoría
+  // `entradas`; entran ACTIVAS porque se cobran en el mesón.
+  if (categorias.some((c) => c.slug === 'entradas')) {
+    return { categoriaSlug: 'eventos', tipo: 'evento', juego: null, activo: true };
+  }
   for (const cat of categorias) {
     if (cat.slug === 'magic-the-gathering' || cat.slug.endsWith('-magic-the-gathering')) {
       return { categoriaSlug: 'cartas-magic', tipo: 'single', juego: 'magic', activo: true };

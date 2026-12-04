@@ -1,6 +1,7 @@
 // V2 — Mostrador (05-SDD §7.1): buscador + accesos rápidos + panel de venta.
 // Exige turno abierto (V1). Atajos SOLO con teclas de función (F1/F2/F8).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ulid } from 'ulid';
 import { api } from '../api.js';
 import { productoPorId, hidratarCatalogo, iniciarRefrescoPeriodico, refrescarCatalogo, type ProductoCache } from '../catalogo.js';
@@ -117,6 +118,20 @@ export function Mostrador() {
       ];
     });
   }, [enLinea]);
+
+  // R-042: «Cobrar en el mostrador» desde Eventos llega con la entrada en el estado de la ruta.
+  // Se agrega una sola vez, con el turno ya abierto, y se limpia para que recargar no la repita.
+  const ubicacion = useLocation();
+  const navegar = useNavigate();
+  const porAgregar = (ubicacion.state as { agregar?: ProductoCache } | null)?.agregar;
+  const turnoAbierto = turno !== null && turno !== 'cargando';
+  const yaAgregado = useRef<string | null>(null);
+  useEffect(() => {
+    if (!porAgregar || !turnoAbierto || yaAgregado.current === ubicacion.key) return;
+    yaAgregado.current = ubicacion.key;
+    void agregarProducto(porAgregar);
+    navegar('/', { replace: true, state: null });
+  }, [porAgregar, turnoAbierto, agregarProducto, navegar, ubicacion.key]);
 
   const abrirCobro = useCallback(() => {
     setClaveVenta((k) => k ?? ulid()); // estable ante reintentos: criterio 9 de 02-SDD

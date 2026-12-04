@@ -14,6 +14,7 @@ import { CambiarClave } from './pantallas/CambiarClave.js';
 import { Recuperar, Restablecer } from './pantallas/Recuperar.js';
 import { Entrar } from './pantallas/Entrar.js';
 import { MisVentas } from './pantallas/MisVentas.js';
+import { Eventos } from './pantallas/Eventos.js';
 import { Mostrador } from './pantallas/Mostrador.js';
 import { AltaSnack } from './pantallas/admin/AltaSnack.js';
 import { Auditoria } from './pantallas/admin/Auditoria.js';
@@ -143,6 +144,14 @@ export function App() {
               </Armazon>
             }
           />
+          <Route
+            path="/eventos"
+            element={
+              <Armazon>
+                <Eventos />
+              </Armazon>
+            }
+          /> {/* R-042 */}
           <Route
             path="/clientes/:id"
             element={

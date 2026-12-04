@@ -57,6 +57,7 @@
 | R-039 | 2026-12-03 | Sistema → Usuarios | Solo se podía crear y activar/desactivar; no había cómo reiniciar una clave olvidada sin correo, ni ver ingresos ni ventas de un usuario | En producción desde el 2026-12-03 (build `01a23d62…`) |
 | R-040 | 2026-12-04 | Sistema → Usuarios | Crear un usuario no enviaba ningún correo (la clave temporal solo se veía en pantalla) y no había botón «Eliminar» | En producción desde 2026-12-04 |
 | R-041 | 2026-12-04 | Mostrador (accesos rápidos, «Cartas Magic») | La categoría solo mostraba 60 productos y obligaba a elegir subcategoría; no se podía ver la carta en grande | En producción desde 2026-12-04 |
+| R-042 | 2026-12-04 | Eventos de onplay.cl | No había dónde ver los eventos de la página en Core: ni cobrar una inscripción en el mesón ni saber cuándo se vendió una entrada por la web | En curso |
 
 ---
 
@@ -461,6 +462,17 @@
 - **Corrección (solo web, contra el caché local; sigue funcionando sin conexión):** páginas de 60 con «Anterior / Siguiente» y «Página X de Y» sobre la categoría completa o la subcategoría elegida («Todo» vuelve a estar siempre); un filtro de texto dentro de la categoría. La tarjeta de la grilla muestra la imagen del producto cuando existe; clic en la imagen (grilla o lista) abre la carta en grande con nombre, código, precio, stock y «Agregar a la venta». El resto de la tarjeta y el «+» siguen agregando con un clic.
 - **De paso:** el foco permanente del buscador (`Buscador.tsx`) ya no se roba el foco de un diálogo abierto por otro componente.
 - **Verificación (local, Chrome, 2.878 cartas):** «Todo · 2878» muestra «1–60 de 2.878» y «Página 1 de 48»; Siguiente → «61–120»; el filtro «aang» deja 6 y conserva el foco mientras se escribe; clic en la imagen abre la carta (488×680) con código y precio, y «Agregar a la venta» la suma al carrito y cierra. Typecheck, 209 tests y build limpios.
+
+---
+
+### R-042 · Eventos de onplay.cl: vista en Core, cobro en el mesón y ventas de la página
+
+- **Fecha:** 2026-12-04. **Estado:** En curso. **Origen:** el dueño: «desde onplay.cl obtener una vista de los eventos para poder cobrar desde el mesón y saber cuándo se vendió desde la página».
+- **Qué hay en el origen (leído el 2026-12-04):** onplay.cl usa el plugin propio «Onplay Eventos» 0.5.0 (tipo `onp_event`). Su API pública `onplay-eventos/v1` entrega eventos → fechas (cupo, disponibles, venta abierta) → entradas, y **cada entrada es un producto WooCommerce oculto** (categoría `entradas`, meta `_onp_event_date_id`). Las ventas de la página son pedidos Woo de ese producto (`wc/v3/orders?product=`), con la fecha de pago y los jugadores en `_onp_players`. La API de administración del plugin (inscritos, check-in, venta manual) **no** acepta las claves `ck_/cs_`.
+- **Decisión (corte mínimo de E5, solo lectura hacia la tienda — P2, S1):** pantalla «Eventos» (vendedor+) que lee la API pública y los pedidos con las claves que Core ya tiene; nada se escribe en onplay.cl. Cobrar en el mesón = venta normal de Core con el producto de la entrada (se trae al catálogo en el momento si el importador aún no lo vio). La categoría `entradas` de onplay.cl pasa a mapearse como `evento` / categoría Eventos.
+- **Qué se construyó:** `src/api/eventos/origen.ts` (reglas puras + test), `src/api/rutas/eventos.ts` (`GET /eventos?estado=proximos|pasados`, `GET /eventos/:eventoId/fechas/:fechaId`, `POST /eventos/entradas/:externoId/preparar`; vendedor+), `importarProductosPorIds` en `sync/importador.ts`, `mapearOnplay` (`entradas` → `evento` activo), pantalla `src/web/pantallas/Eventos.tsx` (`/eventos`, barra lateral) y el mostrador recibe la entrada por el estado de la ruta. De los jugadores solo se muestra el nombre (ni correo, ni teléfono, ni RUT).
+- **Verificación (local contra onplay.cl real, solo lecturas a la tienda):** «Pasados» lista 12 de 13 con cupo; el League Challenge del 02-12 muestra 15 vendidas en la página (última pagada 02-12 18:57), 17 pedidos con fecha y medio de pago (2 anulados), cupo 24, quedan 9. «Cobrar en el mostrador» creó `EVT-2026-0009` y dejó la entrada en la venta (una sola vez, también cuando hubo que abrir turno antes); cobrada como V-2026-00027, la vista pasó a 1 en el mesón, «quedan 8» y el aviso de que la página sigue mostrando 9. Un producto que no es entrada → 422 `NO_ES_ENTRADA`; sin sesión → 401. Typecheck, 216 tests y build limpios.
+- **Límite conocido:** la página **no se entera** de lo cobrado en el mesón: su cupo no baja. La pantalla muestra «quedan N» restando lo cobrado en Core, pero la web puede seguir vendiendo esos cupos. Descontar el cupo en la página (venta manual del plugin, con ticket y QR) exige una credencial de administración de WordPress y abrir escritura al canal: **Agendado (E5)**, decisión del dueño. La entidad `evento` propia, inscripción y check-in de E5 tampoco se construyen aquí.
 
 ---
 
