@@ -55,6 +55,7 @@
 | R-037 | 2026-12-03 | Operación (Hostinger, producción) | El proceso se dormía ~50 veces al día (cron de `/salud` cada 300 s contra un corte por inactividad de 300 s): sync abortadas y un respaldo saltado; faltan las variables SMTP en producción; salida de build guardada en `dist` | Cron desfasado y ajuste de build corregidos; **SMTP pendiente del dueño** |
 | R-038 | 2026-12-03 | Dependencias vulnerables (escáner de Hostinger, 51 avisos) | `nodemailer`, `fastify`, `@fastify/static`, `fast-jwt` en runtime; `vitest`/`vite` en desarrollo | En producción desde el 2026-12-03 (build `01a23d3c…`) |
 | R-039 | 2026-12-03 | Sistema → Usuarios | Solo se podía crear y activar/desactivar; no había cómo reiniciar una clave olvidada sin correo, ni ver ingresos ni ventas de un usuario | En producción desde el 2026-12-03 (build `01a23d62…`) |
+| R-040 | 2026-12-04 | Sistema → Usuarios | Crear un usuario no enviaba ningún correo (la clave temporal solo se veía en pantalla) y no había botón «Eliminar» | En curso |
 
 ---
 
@@ -441,6 +442,16 @@
 - **API (`src/api/rutas/admin.ts`):** `GET /admin/usuarios/:id` (cuenta + últimos 30 ingresos desde Auditoria `entrar` de R-026 + resumen y últimas 20 ventas); `PATCH /admin/usuarios/:id` acepta también `email` (409 `EMAIL_YA_EXISTE`); `POST /admin/usuarios/:id/reiniciar-clave` genera una clave de un solo uso (se muestra una vez, `debeCambiarClave=true`, invalida los enlaces de recuperación abiertos, auditado). El usuario `sistema@onplay.cl` no se edita ni se le reinicia la clave (422 `USUARIO_SISTEMA`). Nada se borra (P9): «eliminar» es desactivar.
 - **Web:** `src/web/pantallas/admin/Usuarios.tsx` — tabla con menú por fila y diálogo con pestañas Cuenta / Ingresos / Ventas; alta en el mismo diálogo. Reemplaza la tarjeta de usuarios de `Sistema.tsx`.
 - **Verificación (local):** por HTTP: la clave vieja deja de servir (401) y la temporal entra con `debeCambiarClave`; vendedor → 403 en la ficha y en el reinicio; correo duplicado → 409; `sistema@onplay.cl` → 422 en reinicio y edición; un admin no puede quitarse el rol (422); ficha con ingresos (éxito/fallo, IP) y ventas (cantidad, total, 30 días, anuladas aparte, últimas 20). En Chrome: tabla, menú por fila, ficha con sus tres pestañas, confirmación y diálogo de clave temporal, alta. 209 tests y build limpios. Sin tests nuevos: no hay reglas de dominio nuevas, solo rutas.
+
+### R-040 · Usuarios: correo de bienvenida al crear y botón «Eliminar»
+
+- **Fecha:** 2026-12-04. **Estado:** En curso. **Origen:** el dueño agregó `URL_PUBLICA` en producción (`GET /auth/recuperar` → `disponible:true`) y pide revisar el correo al crear una cuenta de Encargado y un botón de eliminar en `/admin/sistema`.
+- **Qué pasaba:** `POST /admin/usuarios` nunca envió correo: solo devolvía la clave temporal para mostrarla una vez. Y «eliminar» no existía (solo desactivar, P9).
+- **Correo de bienvenida:** al crear, si el correo está configurado, se envía a la persona un enlace de un solo uso para elegir su clave (misma tabla `RecuperacionClave` y misma pantalla `/restablecer`; vale 48 h). La respuesta trae `correo: 'enviado' | 'fallo' | 'sin_configurar'` (se espera el resultado del SMTP para decirlo con verdad) y la clave temporal se sigue mostrando como plan B. `POST /admin/usuarios/:id/invitar` reenvía el enlace.
+- **Eliminar (sin romper P9):** `DELETE /admin/usuarios/:id` es una baja lógica: `eliminadoEn` (migración `r040_usuario_eliminado`, aditiva), `activo=false`, enlaces abiertos anulados y el correo queda libre para reutilizarse (se guarda como `eliminado-<id>:<correo>`; el original queda en Auditoria). El usuario desaparece de la lista; sus ventas, turnos y auditoría siguen intactos y con su nombre. No se puede eliminar a uno mismo ni a `sistema@onplay.cl`.
+- **Web (`Usuarios.tsx`):** «Eliminar…» en el menú de la fila y en la ficha (confirmación con la consecuencia escrita), «Enviar correo de acceso» en el menú, y el diálogo de la clave temporal dice si el correo salió, falló o no está configurado.
+- **De paso:** el alta y la edición guardan el correo en minúsculas y sin espacios (igual que `/auth/recuperar`).
+- **Verificación (local, por HTTP y con un SMTP de prueba):** crear → `correo:'enviado'`, llega «Tu cuenta en OnPlay Core» con el enlace; el enlace fija la clave (`debeCambiarClave=false`), el segundo uso → 422 `ENLACE_INVALIDO` y el login entra; SMTP caído → la cuenta se crea igual con `correo:'fallo'` y el motivo queda en el log; sin SMTP → `sin_configurar` y `invitar` → 503. Eliminar → sale de la lista, ficha/edición/segundo eliminar → 404, el mismo correo se puede volver a crear; eliminarse a uno mismo → 422 `NO_PUEDES_ELIMINARTE`; `sistema@onplay.cl` → 422. La migración la aplicó el migrador al arrancar. Typecheck, tests y build limpios. **No probado:** el envío real por Titan (nodemailer 10) hasta crear un usuario de verdad en el servidor.
 
 ---
 

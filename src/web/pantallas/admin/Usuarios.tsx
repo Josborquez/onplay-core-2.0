@@ -1,6 +1,7 @@
 // R-039 — Sistema → Usuarios: tabla + ficha en diálogo (Cuenta / Ingresos / Ventas), alta en el
-// mismo diálogo y «Reiniciar clave» con clave de un solo uso. Solo admin. Nada se borra (P9):
-// «eliminar» un usuario es desactivarlo.
+// mismo diálogo y «Reiniciar clave» con clave de un solo uso. Solo admin.
+// R-040: al crear se envía el correo de bienvenida (enlace para elegir la clave) y «Eliminar» es
+// una baja lógica: el usuario sale de la lista y sus ventas y registros quedan (P9).
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ErrorApi, api } from '../../api.js';
 import { Banner, Boton, Campo, Cargando, Dialogo, Insignia, PieDialogo, Segmentado, Vacio } from '../../components/base.js';
@@ -39,10 +40,14 @@ interface FichaUsuario {
   };
 }
 
+type EstadoCorreo = 'enviado' | 'fallo' | 'sin_configurar';
+
 interface ClaveTemporal {
   nombre: string;
   email: string;
   clave: string;
+  /** Solo al crear: qué pasó con el correo de bienvenida. */
+  correo?: EstadoCorreo;
 }
 
 const ROLES: { valor: Rol; etiqueta: string }[] = [
@@ -57,6 +62,11 @@ const MENSAJES: Record<string, string> = {
   NO_PUEDES_DEGRADARTE: 'No puedes desactivarte ni quitarte el rol de administrador.',
   USUARIO_SISTEMA: 'El usuario del sistema no se modifica.',
   USUARIO_NO_ENCONTRADO: 'El usuario ya no existe.',
+  NO_PUEDES_ELIMINARTE: 'No puedes eliminar tu propia cuenta.',
+  TURNO_ABIERTO: 'Tiene un turno de caja abierto: ciérralo antes de eliminarlo.',
+  USUARIO_INACTIVO: 'El usuario está inactivo: actívalo antes de enviarle el correo.',
+  CORREO_NO_CONFIGURADO: 'El correo saliente no está configurado en este servidor.',
+  CORREO_NO_ENVIADO: 'El servidor de correo rechazó el envío. Revisa el log o entrega una clave temporal con «Reiniciar clave».',
   FST_ERR_VALIDATION: 'Revisa el correo y el nombre.',
 };
 const mensajeDe = (e: unknown) => (e instanceof ErrorApi ? (MENSAJES[e.codigo] ?? `No se pudo completar (${e.codigo}).`) : 'No hay conexión con el servidor.');
@@ -139,6 +149,40 @@ export function Usuarios({ usuarioActualId }: { usuarioActualId: string }) {
     [avisar, cargar, confirmar],
   );
 
+  const eliminar = useCallback(
+    async (u: { id: string; nombre: string; email: string }) => {
+      const seguro = await confirmar({
+        titulo: `¿Eliminar a ${u.nombre}?`,
+        cuerpo: `${u.email} sale de la lista y no podrá volver a entrar; el correo queda libre para crear otra cuenta. Sus ventas, turnos y registros de auditoría se conservan con su nombre. No se puede deshacer desde aquí.`,
+        accion: 'Eliminar',
+        tono: 'peligro',
+      });
+      if (!seguro) return false;
+      try {
+        await api(`/admin/usuarios/${u.id}`, { method: 'DELETE' });
+        avisar({ tono: 'ok', titulo: `${u.nombre} fue eliminado` });
+        await cargar();
+        return true;
+      } catch (e) {
+        avisar({ tono: 'error', titulo: 'No se eliminó', detalle: mensajeDe(e) });
+        return false;
+      }
+    },
+    [avisar, cargar, confirmar],
+  );
+
+  const invitar = useCallback(
+    async (u: { id: string; nombre: string; email: string }) => {
+      try {
+        await api(`/admin/usuarios/${u.id}/invitar`, { method: 'POST', body: '{}' });
+        avisar({ tono: 'ok', titulo: 'Correo enviado', detalle: `${u.email} recibió un enlace para elegir su clave (vale 48 horas).` });
+      } catch (e) {
+        avisar({ tono: 'error', titulo: 'No se envió el correo', detalle: mensajeDe(e) });
+      }
+    },
+    [avisar],
+  );
+
   const columnas: Columna<UsuarioAdmin>[] = [
     { clave: 'usuario', titulo: 'Usuario', ancho: 'minmax(0,2fr)', enTarjeta: 'titulo', render: (u) => <CeldaDoble principal={u.id === usuarioActualId ? `${u.nombre} (tú)` : u.nombre} secundaria={u.email} mono={false} /> },
     { clave: 'rol', titulo: 'Rol', ancho: '130px', enTarjeta: 'cifra', render: (u) => <span className="text-cuerpo text-lab">{etiquetaRol(u.rol)}</span> },
@@ -158,12 +202,25 @@ export function Usuarios({ usuarioActualId }: { usuarioActualId: string }) {
       { etiqueta: 'Ver ficha', onClick: () => setAbierto({ modo: 'ficha', id: u.id }) },
       { etiqueta: 'Reiniciar clave…', onClick: () => void reiniciarClave(u), deshabilitado: esSistema, motivo: esSistema ? 'Cuenta interna del sistema' : undefined },
       {
+        etiqueta: 'Enviar correo de acceso',
+        onClick: () => void invitar(u),
+        deshabilitado: esSistema || !u.activo,
+        motivo: esSistema ? 'Cuenta interna del sistema' : !u.activo ? 'Usuario inactivo' : undefined,
+      },
+      {
         etiqueta: u.activo ? 'Desactivar…' : 'Activar…',
         tono: u.activo ? 'peligro' : undefined,
         separadorAntes: true,
         onClick: () => void conmutarActivo(u),
         deshabilitado: esSistema || u.id === usuarioActualId,
         motivo: esSistema ? 'Cuenta interna del sistema' : u.id === usuarioActualId ? 'No puedes desactivarte' : undefined,
+      },
+      {
+        etiqueta: 'Eliminar…',
+        tono: 'peligro',
+        onClick: () => void eliminar(u),
+        deshabilitado: esSistema || u.id === usuarioActualId,
+        motivo: esSistema ? 'Cuenta interna del sistema' : u.id === usuarioActualId ? 'No puedes eliminarte' : undefined,
       },
     ];
   };
@@ -214,6 +271,7 @@ export function Usuarios({ usuarioActualId }: { usuarioActualId: string }) {
           onCambio={() => void cargar()}
           onReiniciar={reiniciarClave}
           onConmutar={conmutarActivo}
+          onEliminar={eliminar}
         />
       ) : null}
       {clave ? <DialogoClave clave={clave} onCerrar={() => setClave(null)} /> : null}
@@ -235,6 +293,19 @@ function DialogoClave({ clave, onCerrar }: { clave: ClaveTemporal; onCerrar: () 
   };
   return (
     <Dialogo abierto titulo="Clave temporal" subtitulo={`${clave.nombre} · ${clave.email}`} onCerrar={onCerrar} rol="alertdialog">
+      {clave.correo === 'enviado' ? (
+        <div className="mb-3">
+          <Banner tono="ok">Le enviamos un correo a {clave.email} con un enlace para elegir su clave (vale 48 horas). Si no le llega, entrégale esta clave temporal.</Banner>
+        </div>
+      ) : clave.correo === 'fallo' ? (
+        <div className="mb-3">
+          <Banner tono="peligro">La cuenta quedó creada, pero el correo a {clave.email} no salió. Entrégale esta clave temporal.</Banner>
+        </div>
+      ) : clave.correo === 'sin_configurar' ? (
+        <div className="mb-3">
+          <Banner tono="alerta">Este servidor no tiene correo configurado: no se envió nada. Entrégale esta clave temporal.</Banner>
+        </div>
+      ) : null}
       <p className="num select-all break-all rounded-campo border border-sep bg-bg3 px-4 py-3 text-center text-tit font-semibold text-lab">{clave.clave}</p>
       <p className="mt-3 text-chico text-lab2">Se muestra solo esta vez y no queda guardada en ningún lado. Entrégasela a la persona; al entrar con ella el sistema le pedirá elegir una clave propia.</p>
       <div className="mt-4">
@@ -267,8 +338,8 @@ function DialogoNuevo({ onCerrar, onCreado }: { onCerrar: () => void; onCreado: 
     setError(null);
     setErrorEmail(undefined);
     try {
-      const r = await api<{ usuario: UsuarioAdmin; passwordInicial: string | null }>('/admin/usuarios', { method: 'POST', body: JSON.stringify({ nombre: nombre.trim(), email: email.trim(), rol }) });
-      onCreado(r.passwordInicial ? { nombre: r.usuario.nombre, email: r.usuario.email, clave: r.passwordInicial } : null);
+      const r = await api<{ usuario: UsuarioAdmin; passwordInicial: string | null; correo?: EstadoCorreo }>('/admin/usuarios', { method: 'POST', body: JSON.stringify({ nombre: nombre.trim(), email: email.trim(), rol }) });
+      onCreado(r.passwordInicial ? { nombre: r.usuario.nombre, email: r.usuario.email, clave: r.passwordInicial, correo: r.correo } : null);
     } catch (e) {
       if (e instanceof ErrorApi && e.codigo === 'EMAIL_YA_EXISTE') setErrorEmail(MENSAJES.EMAIL_YA_EXISTE);
       else setError(mensajeDe(e));
@@ -288,7 +359,7 @@ function DialogoNuevo({ onCerrar, onCreado }: { onCerrar: () => void; onCreado: 
         <Campo etiqueta="Nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} required maxLength={120} />
         <Campo etiqueta="Correo" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required error={errorEmail} ayuda="Con este correo entra al sistema." />
         <Selecto etiqueta="Rol" valor={rol} onValor={(v) => setRol(v as Rol)} opciones={ROLES} />
-        <p className="text-chico text-lab3">Al crear verás una clave temporal una sola vez; la persona tendrá que cambiarla al entrar.</p>
+        <p className="text-chico text-lab3">Al crear se le envía un correo con un enlace para elegir su clave. Además verás una clave temporal una sola vez, por si el correo no llega.</p>
         <PieDialogo error={error}>
           <Boton ajustado variante="fantasma" onClick={onCerrar}>
             Cancelar
@@ -322,6 +393,7 @@ function DialogoFicha({
   onCambio,
   onReiniciar,
   onConmutar,
+  onEliminar,
 }: {
   id: string;
   usuarioActualId: string;
@@ -329,6 +401,7 @@ function DialogoFicha({
   onCambio: () => void;
   onReiniciar: (u: { id: string; nombre: string; email: string }) => Promise<void>;
   onConmutar: (u: { id: string; nombre: string; email: string; activo: boolean }) => Promise<boolean>;
+  onEliminar: (u: { id: string; nombre: string; email: string }) => Promise<boolean>;
 }) {
   const { avisar } = useAvisos();
   const [ficha, setFicha] = useState<FichaUsuario | null>(null);
@@ -436,6 +509,19 @@ function DialogoFicha({
                 <Dato rotulo="Último ingreso">{ficha.ultimoIngreso ? cuando(ficha.ultimoIngreso) : 'Nunca'}</Dato>
               </div>
               <PieDialogo error={error}>
+                {!soloLectura && !esYo ? (
+                  <Boton
+                    ajustado
+                    variante="peligro"
+                    onClick={() =>
+                      void onEliminar(u).then((hecho) => {
+                        if (hecho) onCerrar();
+                      })
+                    }
+                  >
+                    Eliminar…
+                  </Boton>
+                ) : null}
                 {!soloLectura ? (
                   <Boton ajustado onClick={() => void onReiniciar(u).then(cargar)}>
                     Reiniciar clave…
@@ -444,7 +530,7 @@ function DialogoFicha({
                 {!soloLectura && !esYo ? (
                   <Boton
                     ajustado
-                    variante={u.activo ? 'peligro' : 'secundario'}
+                    variante="secundario"
                     onClick={() =>
                       void onConmutar(u).then((hecho) => {
                         if (hecho) void cargar();

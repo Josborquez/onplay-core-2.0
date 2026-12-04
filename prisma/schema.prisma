@@ -221,6 +221,9 @@ model Usuario {
   // 2.0 §5.4: el admin inicial nace con la clave del entorno y debe cambiarla al primer inicio de sesión.
   debeCambiarClave Boolean @default(false)
   creadoEn     DateTime   @default(now())
+  // R-040: baja lógica («Eliminar» en Sistema → Usuarios). Nada se borra (P9): la fila queda para
+  // las ventas y la auditoría; el correo se libera renombrándolo.
+  eliminadoEn  DateTime?
 
   turnos                 TurnoCaja[]
   ventas                 Venta[]              @relation("VentasRegistradas")

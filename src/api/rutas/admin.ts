@@ -2,11 +2,12 @@
 // lo que antes era un comando (seed, crear-admin, renumerar-ind, migrate status, mysqldump) es
 // un endpoint con rol admin, dryRun donde tiene sentido y rastro en Auditoria.
 import { createReadStream } from 'node:fs';
-import { randomBytes } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import { createHash, randomBytes } from 'node:crypto';
+import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import argon2 from 'argon2';
 import { prisma } from '../db.js';
 import { entorno } from '../entorno.js';
+import { correoBienvenida, correoDisponible, describirErrorSmtp, enviarCorreo } from '../correo.js';
 import { estadoMigraciones } from '../arranque/migrador.js';
 import { sembrar } from '../arranque/semillas.js';
 import { aplicarRenumeracion, planRenumeracion } from '../arranque/renumerar.js';
@@ -16,6 +17,36 @@ const ROLES = ['vendedor', 'encargado', 'admin'] as const;
 type Rol = (typeof ROLES)[number];
 /** Firma los movimientos de las corridas automáticas (semilla); no es una cuenta de persona. */
 const EMAIL_SISTEMA = 'sistema@onplay.cl';
+/** R-040: el enlace de bienvenida dura más que el de recuperación (60 min): la persona puede no leerlo hoy. */
+const VIGENCIA_INVITACION_H = 48;
+const ETIQUETA_ROL: Record<Rol, string> = { vendedor: 'Vendedor', encargado: 'Encargado', admin: 'Administrador' };
+type EstadoCorreo = 'enviado' | 'fallo' | 'sin_configurar';
+
+/**
+ * R-040: enlace de un solo uso (misma tabla y pantalla que R-032) para que la persona elija su
+ * clave. Espera al SMTP para poder decirle al admin, con verdad, si el correo salió.
+ */
+async function invitar(u: { id: string; nombre: string; email: string; rol: Rol }, ip: string, log: FastifyBaseLogger): Promise<EstadoCorreo> {
+  if (!correoDisponible()) return 'sin_configurar';
+  const token = randomBytes(32).toString('base64url');
+  await prisma.recuperacionClave.create({
+    data: {
+      usuarioId: u.id,
+      tokenHash: createHash('sha256').update(token).digest('hex'),
+      expiraEn: new Date(Date.now() + VIGENCIA_INVITACION_H * 60 * 60 * 1000),
+      ip,
+    },
+  });
+  const { texto, html } = correoBienvenida(u.nombre, u.email, ETIQUETA_ROL[u.rol], `${entorno.urlPublica}/restablecer?token=${token}`, VIGENCIA_INVITACION_H);
+  try {
+    await enviarCorreo(u.email, 'Tu cuenta en OnPlay Core', texto, html);
+    return 'enviado';
+  } catch (e) {
+    // El motivo va en el mensaje: el visor de logs del panel solo muestra `msg`.
+    log.error(e, `no se pudo enviar el correo de bienvenida: ${describirErrorSmtp(e)}`);
+    return 'fallo';
+  }
+}
 
 export default async function rutasAdmin(app: FastifyInstance) {
   const soloAdmin = app.requiereRol('admin');
@@ -57,6 +88,7 @@ export default async function rutasAdmin(app: FastifyInstance) {
   // ─── Usuarios (cierra H1 solo en lo mínimo: listar, crear, activar/desactivar) ───
   app.get('/admin/usuarios', { preHandler: soloAdmin }, async () => {
     const usuarios = await prisma.usuario.findMany({
+      where: { eliminadoEn: null },
       orderBy: [{ activo: 'desc' }, { nombre: 'asc' }],
       select: { id: true, nombre: true, email: true, rol: true, activo: true, debeCambiarClave: true, creadoEn: true },
     });
@@ -81,7 +113,9 @@ export default async function rutasAdmin(app: FastifyInstance) {
       },
     },
     async (req, reply) => {
-      const { email, nombre, rol } = req.body;
+      const { rol } = req.body;
+      const email = req.body.email.trim().toLowerCase();
+      const nombre = req.body.nombre.trim();
       const existente = await prisma.usuario.findUnique({ where: { email } });
       if (existente) return reply.code(409).send({ error: 'EMAIL_YA_EXISTE' });
       const generada = !req.body.password;
@@ -95,10 +129,14 @@ export default async function rutasAdmin(app: FastifyInstance) {
         });
         return u;
       });
+      // R-040: correo de bienvenida con el enlace para elegir la clave. Si falla, la cuenta queda
+      // creada igual y el admin entrega la clave temporal.
+      const correo = await invitar({ id: creado.id, nombre, email, rol }, req.ip, req.log);
       return reply.code(201).send({
         usuario: { id: creado.id, nombre, email, rol, activo: true, debeCambiarClave: true },
         // Solo se muestra una vez, aquí. No se guarda en ningún lado.
         passwordInicial: generada ? password : null,
+        correo,
       });
     },
   );
@@ -108,9 +146,9 @@ export default async function rutasAdmin(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/admin/usuarios/:id', { preHandler: soloAdmin }, async (req, reply) => {
     const u = await prisma.usuario.findUnique({
       where: { id: req.params.id },
-      select: { id: true, nombre: true, email: true, rol: true, activo: true, debeCambiarClave: true, creadoEn: true },
+      select: { id: true, nombre: true, email: true, rol: true, activo: true, debeCambiarClave: true, creadoEn: true, eliminadoEn: true },
     });
-    if (!u) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
+    if (!u || u.eliminadoEn) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
     const hace30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const [entradas, completadas, ultimos30, anuladas, ultimas] = await Promise.all([
       prisma.auditoria.findMany({
@@ -134,7 +172,7 @@ export default async function rutasAdmin(app: FastifyInstance) {
       return { id: e.id, creadoEn: e.creadoEn, exito: v.exito === true, ip: v.ip ?? null, agente: v.agente ?? null };
     });
     return {
-      usuario: { ...u, esSistema: u.email === EMAIL_SISTEMA },
+      usuario: { id: u.id, nombre: u.nombre, email: u.email, rol: u.rol, activo: u.activo, debeCambiarClave: u.debeCambiarClave, creadoEn: u.creadoEn, esSistema: u.email === EMAIL_SISTEMA },
       ingresos,
       ultimoIngreso: ingresos.find((i) => i.exito)?.creadoEn ?? null,
       ventas: {
@@ -154,7 +192,7 @@ export default async function rutasAdmin(app: FastifyInstance) {
   // UNA vez al admin; el usuario debe cambiarla al entrar. Los enlaces de recuperación abiertos mueren.
   app.post<{ Params: { id: string } }>('/admin/usuarios/:id/reiniciar-clave', { preHandler: soloAdmin }, async (req, reply) => {
     const u = await prisma.usuario.findUnique({ where: { id: req.params.id } });
-    if (!u) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
+    if (!u || u.eliminadoEn) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
     if (u.email === EMAIL_SISTEMA) return reply.code(422).send({ error: 'USUARIO_SISTEMA' });
     const password = randomBytes(9).toString('base64url');
     const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
@@ -194,16 +232,17 @@ export default async function rutasAdmin(app: FastifyInstance) {
     },
     async (req, reply) => {
       const u = await prisma.usuario.findUnique({ where: { id: req.params.id } });
-      if (!u) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
+      if (!u || u.eliminadoEn) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
       if (u.email === EMAIL_SISTEMA) return reply.code(422).send({ error: 'USUARIO_SISTEMA' });
       if (u.id === req.user.sub && (req.body.activo === false || (req.body.rol && req.body.rol !== 'admin'))) {
         return reply.code(422).send({ error: 'NO_PUEDES_DEGRADARTE' });
       }
-      if (req.body.email && req.body.email !== u.email) {
-        const otro = await prisma.usuario.findUnique({ where: { email: req.body.email } });
+      const email = req.body.email?.trim().toLowerCase();
+      if (email && email !== u.email) {
+        const otro = await prisma.usuario.findUnique({ where: { email } });
         if (otro) return reply.code(409).send({ error: 'EMAIL_YA_EXISTE' });
       }
-      const data = { activo: req.body.activo, rol: req.body.rol, nombre: req.body.nombre?.trim(), email: req.body.email };
+      const data = { activo: req.body.activo, rol: req.body.rol, nombre: req.body.nombre?.trim(), email };
       const actualizado = await prisma.$transaction(async (tx) => {
         const r = await tx.usuario.update({ where: { id: u.id }, data });
         await tx.auditoria.create({
@@ -221,6 +260,50 @@ export default async function rutasAdmin(app: FastifyInstance) {
       return { id: actualizado.id, nombre: actualizado.nombre, email: actualizado.email, rol: actualizado.rol, activo: actualizado.activo };
     },
   );
+
+  // R-040: reenviar el correo de bienvenida (enlace nuevo; los anteriores siguen hasta vencer o usarse).
+  app.post<{ Params: { id: string } }>('/admin/usuarios/:id/invitar', { preHandler: soloAdmin }, async (req, reply) => {
+    const u = await prisma.usuario.findUnique({ where: { id: req.params.id } });
+    if (!u || u.eliminadoEn) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
+    if (u.email === EMAIL_SISTEMA) return reply.code(422).send({ error: 'USUARIO_SISTEMA' });
+    if (!u.activo) return reply.code(422).send({ error: 'USUARIO_INACTIVO' });
+    if (!correoDisponible()) return reply.code(503).send({ error: 'CORREO_NO_CONFIGURADO' });
+    const correo = await invitar(u, req.ip, req.log);
+    if (correo !== 'enviado') return reply.code(502).send({ error: 'CORREO_NO_ENVIADO' });
+    await prisma.auditoria.create({
+      data: { usuarioId: req.user.sub, entidad: 'usuario', entidadId: u.id, accion: 'editar', valorNuevo: { invitacion: 'enlace enviado por correo', email: u.email } },
+    });
+    return { ok: true, email: u.email };
+  });
+
+  // R-040: «Eliminar» = baja lógica (P9: nada se borra). La fila queda para las ventas, los turnos
+  // y la auditoría; deja de listarse, no puede entrar y su correo queda libre para otra cuenta.
+  app.delete<{ Params: { id: string } }>('/admin/usuarios/:id', { preHandler: soloAdmin }, async (req, reply) => {
+    const u = await prisma.usuario.findUnique({ where: { id: req.params.id } });
+    if (!u || u.eliminadoEn) return reply.code(404).send({ error: 'USUARIO_NO_ENCONTRADO' });
+    if (u.email === EMAIL_SISTEMA) return reply.code(422).send({ error: 'USUARIO_SISTEMA' });
+    if (u.id === req.user.sub) return reply.code(422).send({ error: 'NO_PUEDES_ELIMINARTE' });
+    const turnoAbierto = await prisma.turnoCaja.count({ where: { usuarioId: u.id, estado: 'abierto' } });
+    if (turnoAbierto > 0) return reply.code(409).send({ error: 'TURNO_ABIERTO' });
+    await prisma.$transaction(async (tx) => {
+      await tx.usuario.update({
+        where: { id: u.id },
+        data: { activo: false, eliminadoEn: new Date(), email: `eliminado-${u.id}:${u.email}`.slice(0, 191) },
+      });
+      await tx.recuperacionClave.updateMany({ where: { usuarioId: u.id, usadoEn: null }, data: { usadoEn: new Date() } });
+      await tx.auditoria.create({
+        data: {
+          usuarioId: req.user.sub,
+          entidad: 'usuario',
+          entidadId: u.id,
+          accion: 'editar',
+          valorAnterior: { activo: u.activo, rol: u.rol, nombre: u.nombre, email: u.email },
+          valorNuevo: { eliminado: true, activo: false },
+        },
+      });
+    });
+    return { ok: true };
+  });
 
   // ─── Respaldo lógico (§5.6) ───
   app.get('/admin/respaldos', { preHandler: soloAdmin }, async () => ({
