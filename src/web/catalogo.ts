@@ -160,11 +160,20 @@ export function buscarLocal(consulta: string): ProductoCache[] {
   return [...exactos, ...parciales].slice(0, 20);
 }
 
-export function productosDeCategorias(ids: Set<string>, tope = 60): ProductoCache[] {
+/**
+ * R-041: todos los productos de un conjunto de categorías, en orden alfabético y filtrados por
+ * texto (nombre, código, número de carta); el llamador pagina.
+ */
+export function listarDeCategorias(ids: Set<string>, texto = ''): ProductoCache[] {
+  const terminos = normalizar(texto.trim()).split(/\s+/).filter(Boolean);
   return indice
-    .filter((p) => p.categoriaId && ids.has(p.categoriaId))
-    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
-    .slice(0, tope);
+    .filter((p) => {
+      if (!p.categoriaId || !ids.has(p.categoriaId)) return false;
+      if (terminos.length === 0) return true;
+      const pajar = normalizar(`${p.nombre} ${p.sku} ${p.cardNumber ?? ''}`);
+      return terminos.every((t) => pajar.includes(t));
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 }
 
 /** Cantidad de productos activos del caché dentro de un conjunto de categorías. */

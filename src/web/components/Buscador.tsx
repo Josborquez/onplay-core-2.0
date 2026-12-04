@@ -97,6 +97,8 @@ export function Buscador({ bloqueado, cantidadEnCarrito, onAgregar, onItemSuelto
     const devolver = () => {
       const activo = document.activeElement;
       if (activo instanceof HTMLInputElement || activo instanceof HTMLTextAreaElement) return;
+      // R-041: un diálogo abierto por otro componente (carta en grande) conserva el foco.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       refInput.current?.focus();
     };
     devolver();

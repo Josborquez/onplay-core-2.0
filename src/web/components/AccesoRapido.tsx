@@ -1,7 +1,9 @@
 // Accesos rápidos por categoría (05-SDD V2, ajustado por R-005/R-006): las pestañas son las
 // categorías RAÍZ reales del catálogo que tienen productos en el caché local, no una lista
-// fija. Dentro, las subcategorías con productos aparecen como filtros; si la selección tiene
-// más de TOPE productos y subcategorías, primero se elige una (regla original de «Cartas»).
+// fija. Dentro, las subcategorías con productos aparecen como filtros.
+// R-041: la selección se recorre por páginas de POR_PAGINA (antes se cortaba en 60 y obligaba a
+// elegir subcategoría), con un filtro de texto dentro de la categoría; la imagen del producto
+// se ve en la tarjeta y un clic sobre ella la abre en grande.
 // Los productos se ven en grilla (tarjetas) o en lista con miniatura; la preferencia se
 // recuerda en localStorage (solo interfaz, S3). Todo resuelto contra el caché (offline).
 import { useEffect, useMemo, useState } from 'react';
@@ -10,15 +12,15 @@ import {
   categorias,
   contarProductos,
   idsDelSubarbol,
-  productosDeCategorias,
+  listarDeCategorias,
   type Categoria,
   type ProductoCache,
 } from '../catalogo.js';
 import { clp } from '../utils/formato.js';
-import { ConmutadorVista, EtiquetaStock, Segmentado, type Vista } from './base.js';
+import { Boton, ConmutadorVista, Dialogo, EtiquetaStock, Segmentado, type Vista } from './base.js';
 
-/** Sin virtualización en la Etapa 1: la grilla se topa en 60 (05-SDD §rendimiento). */
-const TOPE = 60;
+/** Sin virtualización: nunca más de 60 tarjetas a la vez (05-SDD §rendimiento); el resto, por páginas. */
+const POR_PAGINA = 60;
 
 const CLAVE_VISTA = 'onplay.accesos-vista';
 
@@ -36,6 +38,9 @@ export function AccesoRapido({ onAgregar }: { onAgregar: (p: ProductoCache) => v
   const [subcategoria, setSubcategoria] = useState<Categoria | null>(null);
   const [vista, setVista] = useState<Vista>(vistaGuardada);
   const [version, setVersion] = useState(0);
+  const [pagina, setPagina] = useState(1);
+  const [texto, setTexto] = useState('');
+  const [ampliado, setAmpliado] = useState<ProductoCache | null>(null);
 
   useEffect(() => {
     void categorias().then(setRaices).catch(() => {});
@@ -64,7 +69,11 @@ export function AccesoRapido({ onAgregar }: { onAgregar: (p: ProductoCache) => v
     [pestanas, raizId],
   );
 
-  useEffect(() => setSubcategoria(null), [raizId]);
+  useEffect(() => {
+    setSubcategoria(null);
+    setTexto('');
+  }, [raizId]);
+  useEffect(() => setPagina(1), [raizId, subcategoria, texto]);
 
   const hijos = useMemo(() => {
     void version;
@@ -74,22 +83,18 @@ export function AccesoRapido({ onAgregar }: { onAgregar: (p: ProductoCache) => v
       .filter((x) => x.total > 0);
   }, [raiz, version]);
 
-  // Con más de TOPE productos y subcategorías, hay que elegir una primero (05-SDD: «Cartas»
-  // no despliega la categoría completa). Con pocas, la grilla sale de inmediato.
-  const exigeSubcategoria = !!raiz && raiz.total > TOPE && hijos.length > 0;
-  const seleccion = subcategoria
-    ? hijos.find((h) => h.cat.id === subcategoria.id) ?? null
-    : exigeSubcategoria
-      ? null
-      : raiz;
+  const seleccion = subcategoria ? hijos.find((h) => h.cat.id === subcategoria.id) ?? null : raiz;
 
-  const productos = useMemo(() => {
+  const todos = useMemo(() => {
     void version;
     if (!seleccion) return [];
-    return productosDeCategorias(idsDelSubarbol(seleccion.cat), TOPE);
-  }, [seleccion, version]);
+    return listarDeCategorias(idsDelSubarbol(seleccion.cat), texto);
+  }, [seleccion, texto, version]);
 
-  const recortada = !!seleccion && seleccion.total > TOPE;
+  const paginas = Math.max(1, Math.ceil(todos.length / POR_PAGINA));
+  const actual = Math.min(pagina, paginas);
+  const productos = todos.slice((actual - 1) * POR_PAGINA, actual * POR_PAGINA);
+  const filtrando = texto.trim().length > 0;
 
   return (
     <div className="no-imprimir">
@@ -106,13 +111,7 @@ export function AccesoRapido({ onAgregar }: { onAgregar: (p: ProductoCache) => v
 
       {raiz && hijos.length > 0 ? (
         <div className="mt-3 flex flex-wrap gap-2">
-          {!exigeSubcategoria ? (
-            <FiltroSub
-              activo={!subcategoria}
-              etiqueta={`Todo · ${raiz.total}`}
-              onClick={() => setSubcategoria(null)}
-            />
-          ) : null}
+          <FiltroSub activo={!subcategoria} etiqueta={`Todo · ${raiz.total}`} onClick={() => setSubcategoria(null)} />
           {hijos.map((h) => (
             <FiltroSub
               key={h.cat.id}
@@ -124,36 +123,59 @@ export function AccesoRapido({ onAgregar }: { onAgregar: (p: ProductoCache) => v
         </div>
       ) : null}
 
-      {raiz && exigeSubcategoria && !subcategoria ? (
-        <p className="mt-3 text-chico text-lab3">
-          Elige una subcategoría. Usa el buscador para encontrar un producto puntual.
-        </p>
+      {seleccion && (seleccion.total > POR_PAGINA || filtrando) ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            placeholder={`Filtrar en ${seleccion.cat.nombre}`}
+            aria-label={`Filtrar en ${seleccion.cat.nombre}`}
+            className="h-[36px] min-w-[180px] flex-1 rounded border border-sep bg-bg px-3 text-cuerpo text-lab placeholder:text-lab3 sm:max-w-[320px]"
+          />
+          <p className="text-chico text-lab3">
+            {todos.length === 0
+              ? 'Sin coincidencias'
+              : `${((actual - 1) * POR_PAGINA + 1).toLocaleString('es-CL')}–${((actual - 1) * POR_PAGINA + productos.length).toLocaleString('es-CL')} de ${todos.length.toLocaleString('es-CL')}`}
+          </p>
+          {paginas > 1 ? <Paginador pagina={actual} paginas={paginas} onPagina={setPagina} /> : null}
+        </div>
       ) : null}
 
       {seleccion && productos.length > 0 ? (
         <>
-          {recortada ? (
-            <p className="mt-3 text-chico text-lab3">
-              Se muestran {productos.length} de {seleccion.total} en orden alfabético. Usa el buscador
-              para encontrar un producto puntual.
-            </p>
-          ) : null}
           {vista === 'grilla' ? (
-            <div className="mt-3 grid max-h-[45vh] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
+            <div key={actual} className="mt-3 grid max-h-[60vh] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
               {productos.map((p) => (
-                <TarjetaProducto key={p.id} producto={p} onAgregar={onAgregar} />
+                <TarjetaProducto key={p.id} producto={p} onAgregar={onAgregar} onAmpliar={setAmpliado} />
               ))}
             </div>
           ) : (
-            <ul className="mt-3 max-h-[45vh] divide-y divide-sep overflow-y-auto rounded-tarjeta border border-sep bg-bg">
+            <ul key={actual} className="mt-3 max-h-[60vh] divide-y divide-sep overflow-y-auto rounded-tarjeta border border-sep bg-bg">
               {productos.map((p) => (
-                <FilaProducto key={p.id} producto={p} onAgregar={onAgregar} />
+                <FilaProducto key={p.id} producto={p} onAgregar={onAgregar} onAmpliar={setAmpliado} />
               ))}
             </ul>
           )}
+          {paginas > 1 ? (
+            <div className="mt-2 flex justify-end">
+              <Paginador pagina={actual} paginas={paginas} onPagina={setPagina} />
+            </div>
+          ) : null}
         </>
       ) : seleccion ? (
-        <p className="mt-3 text-chico text-lab3">No hay productos en esta categoría todavía.</p>
+        <p className="mt-3 text-chico text-lab3">{filtrando ? `Nada en ${seleccion.cat.nombre} coincide con «${texto.trim()}».` : 'No hay productos en esta categoría todavía.'}</p>
+      ) : null}
+
+      {ampliado ? (
+        <DialogoAmpliado
+          producto={ampliado}
+          onCerrar={() => setAmpliado(null)}
+          onAgregar={(p) => {
+            onAgregar(p);
+            setAmpliado(null);
+          }}
+        />
       ) : null}
 
       {raices.length > 0 && pestanas.length === 0 ? (
@@ -166,13 +188,29 @@ export function AccesoRapido({ onAgregar }: { onAgregar: (p: ProductoCache) => v
 /* ---------- vistas ---------- */
 
 /** Tarjeta al estilo del POS de referencia: pie con precio + botón «+». */
-function TarjetaProducto({ producto: p, onAgregar }: { producto: ProductoCache; onAgregar: (p: ProductoCache) => void }) {
+function TarjetaProducto({ producto: p, onAgregar, onAmpliar }: { producto: ProductoCache; onAgregar: (p: ProductoCache) => void; onAmpliar: (p: ProductoCache) => void }) {
+  const [rota, setRota] = useState(false);
   return (
     // El botón es el objetivo accesible (teclado); el resto de la tarjeta también agrega.
     <div
       onClick={() => onAgregar(p)}
       className="flex min-h-fila cursor-pointer flex-col overflow-hidden rounded-tarjeta border border-sep bg-bg transition-all active:scale-[0.97]"
     >
+      {p.imagenUrl && !rota ? (
+        // R-041: clic en la imagen = verla en grande; el resto de la tarjeta agrega.
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onAmpliar(p);
+          }}
+          aria-label={`Ver ${p.nombre} en grande`}
+          title="Ver en grande"
+          className="block w-full cursor-zoom-in bg-bg2"
+        >
+          <img src={p.imagenUrl} alt="" loading="lazy" decoding="async" onError={() => setRota(true)} className="mx-auto h-[150px] w-full object-contain" />
+        </button>
+      ) : null}
       <p className="flex-1 p-2 text-left text-cuerpo font-medium leading-tight text-lab line-clamp-2">
         {p.nombre}
       </p>
@@ -188,13 +226,13 @@ function TarjetaProducto({ producto: p, onAgregar }: { producto: ProductoCache; 
 }
 
 /** Fila con miniatura: imagen 40 px (o marcador si no hay / no carga), nombre, SKU y precio. */
-function FilaProducto({ producto: p, onAgregar }: { producto: ProductoCache; onAgregar: (p: ProductoCache) => void }) {
+function FilaProducto({ producto: p, onAgregar, onAmpliar }: { producto: ProductoCache; onAgregar: (p: ProductoCache) => void; onAmpliar: (p: ProductoCache) => void }) {
   return (
     <li
       onClick={() => onAgregar(p)}
       className="flex min-h-fila cursor-pointer items-center gap-3 px-2 py-1 transition-colors active:bg-bg3"
     >
-      <Miniatura src={p.imagenUrl ?? null} alt={p.nombre} />
+      <Miniatura src={p.imagenUrl ?? null} alt={p.nombre} onAmpliar={() => onAmpliar(p)} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-cuerpo font-medium leading-tight text-lab">{p.nombre}</p>
         <p className="num text-chico text-lab3">
@@ -208,7 +246,7 @@ function FilaProducto({ producto: p, onAgregar }: { producto: ProductoCache; onA
   );
 }
 
-function Miniatura({ src, alt }: { src: string | null; alt: string }) {
+function Miniatura({ src, alt, onAmpliar }: { src: string | null; alt: string; onAmpliar: () => void }) {
   const [rota, setRota] = useState(false);
   useEffect(() => setRota(false), [src]);
   if (!src || rota) {
@@ -226,14 +264,65 @@ function Miniatura({ src, alt }: { src: string | null; alt: string }) {
     );
   }
   return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      decoding="async"
-      onError={() => setRota(true)}
-      className="h-[40px] w-[40px] shrink-0 rounded border border-sep bg-bg2 object-cover"
-    />
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onAmpliar();
+      }}
+      aria-label={`Ver ${alt} en grande`}
+      title="Ver en grande"
+      className="shrink-0 cursor-zoom-in"
+    >
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        onError={() => setRota(true)}
+        className="h-[40px] w-[40px] rounded border border-sep bg-bg2 object-cover"
+      />
+    </button>
+  );
+}
+
+/** R-041: el producto en grande. Enter o el botón lo agregan a la venta; Esc cierra. */
+function DialogoAmpliado({ producto: p, onCerrar, onAgregar }: { producto: ProductoCache; onCerrar: () => void; onAgregar: (p: ProductoCache) => void }) {
+  return (
+    <Dialogo abierto titulo={p.nombre} subtitulo={p.sku} ancho={480} onCerrar={onCerrar}>
+      {p.imagenUrl ? <img src={p.imagenUrl} alt={p.nombre} className="mx-auto max-h-[60vh] w-auto max-w-full rounded-tarjeta object-contain" /> : null}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <span className="flex flex-col">
+          <span className="num text-tit font-black leading-none text-lab">{clp(p.precioVenta)}</span>
+          <EtiquetaStock p={p} />
+        </span>
+        <div className="flex gap-2">
+          <Boton ajustado variante="fantasma" onClick={onCerrar}>
+            Cerrar
+          </Boton>
+          <Boton ajustado variante="principal" onClick={() => onAgregar(p)}>
+            Agregar a la venta
+          </Boton>
+        </div>
+      </div>
+    </Dialogo>
+  );
+}
+
+function Paginador({ pagina, paginas, onPagina }: { pagina: number; paginas: number; onPagina: (n: number) => void }) {
+  const clase = 'h-[36px] rounded border border-sep bg-bg px-3 text-chico text-lab2 transition-colors disabled:opacity-55';
+  return (
+    <div className="ml-auto flex items-center gap-2">
+      <button type="button" className={clase} disabled={pagina <= 1} onClick={() => onPagina(pagina - 1)}>
+        Anterior
+      </button>
+      <span className="num text-chico text-lab2">
+        Página {pagina} de {paginas}
+      </span>
+      <button type="button" className={clase} disabled={pagina >= paginas} onClick={() => onPagina(pagina + 1)}>
+        Siguiente
+      </button>
+    </div>
   );
 }
 

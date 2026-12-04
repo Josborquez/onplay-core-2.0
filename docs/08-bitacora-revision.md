@@ -56,6 +56,7 @@
 | R-038 | 2026-12-03 | Dependencias vulnerables (escáner de Hostinger, 51 avisos) | `nodemailer`, `fastify`, `@fastify/static`, `fast-jwt` en runtime; `vitest`/`vite` en desarrollo | En producción desde el 2026-12-03 (build `01a23d3c…`) |
 | R-039 | 2026-12-03 | Sistema → Usuarios | Solo se podía crear y activar/desactivar; no había cómo reiniciar una clave olvidada sin correo, ni ver ingresos ni ventas de un usuario | En producción desde el 2026-12-03 (build `01a23d62…`) |
 | R-040 | 2026-12-04 | Sistema → Usuarios | Crear un usuario no enviaba ningún correo (la clave temporal solo se veía en pantalla) y no había botón «Eliminar» | En producción desde 2026-12-04 |
+| R-041 | 2026-12-04 | Mostrador (accesos rápidos, «Cartas Magic») | La categoría solo mostraba 60 productos y obligaba a elegir subcategoría; no se podía ver la carta en grande | En curso |
 
 ---
 
@@ -452,6 +453,14 @@
 - **Web (`Usuarios.tsx`):** «Eliminar…» en el menú de la fila y en la ficha (confirmación con la consecuencia escrita), «Enviar correo de acceso» en el menú, y el diálogo de la clave temporal dice si el correo salió, falló o no está configurado.
 - **De paso:** el alta y la edición guardan el correo en minúsculas y sin espacios (igual que `/auth/recuperar`).
 - **Verificación (local, por HTTP y con un SMTP de prueba):** crear → `correo:'enviado'`, llega «Tu cuenta en OnPlay Core» con el enlace; el enlace fija la clave (`debeCambiarClave=false`), el segundo uso → 422 `ENLACE_INVALIDO` y el login entra; SMTP caído → la cuenta se crea igual con `correo:'fallo'` y el motivo queda en el log; sin SMTP → `sin_configurar` y `invitar` → 503. Eliminar → sale de la lista, ficha/edición/segundo eliminar → 404, el mismo correo se puede volver a crear; eliminarse a uno mismo → 422 `NO_PUEDES_ELIMINARTE`; `sistema@onplay.cl` → 422. La migración la aplicó el migrador al arrancar. Typecheck, tests y build limpios. **No probado:** el envío real por Titan (nodemailer 10) hasta crear un usuario de verdad en el servidor.
+
+### R-041 · Mostrador: paginación en los accesos rápidos y carta en grande
+
+- **Fecha:** 2026-12-04. **Estado:** En curso. **Origen:** el dueño, en el mostrador de producción, pestaña «Cartas Magic»: pide paginación para recorrer las cartas y que al hacer clic sobre una carta se agrande.
+- **Qué pasaba:** `AccesoRapido.tsx` cortaba la categoría en 60 productos («Se muestran 60 de N… usa el buscador») y, con más de 60, exigía elegir una subcategoría antes de mostrar nada. La imagen solo se veía como miniatura de 40 px en la vista de lista.
+- **Corrección (solo web, contra el caché local; sigue funcionando sin conexión):** páginas de 60 con «Anterior / Siguiente» y «Página X de Y» sobre la categoría completa o la subcategoría elegida («Todo» vuelve a estar siempre); un filtro de texto dentro de la categoría. La tarjeta de la grilla muestra la imagen del producto cuando existe; clic en la imagen (grilla o lista) abre la carta en grande con nombre, código, precio, stock y «Agregar a la venta». El resto de la tarjeta y el «+» siguen agregando con un clic.
+- **De paso:** el foco permanente del buscador (`Buscador.tsx`) ya no se roba el foco de un diálogo abierto por otro componente.
+- **Verificación (local, Chrome, 2.878 cartas):** «Todo · 2878» muestra «1–60 de 2.878» y «Página 1 de 48»; Siguiente → «61–120»; el filtro «aang» deja 6 y conserva el foco mientras se escribe; clic en la imagen abre la carta (488×680) con código y precio, y «Agregar a la venta» la suma al carrito y cierra. Typecheck, 209 tests y build limpios.
 
 ---
 
