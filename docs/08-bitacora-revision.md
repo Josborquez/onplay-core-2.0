@@ -57,7 +57,7 @@
 | R-039 | 2026-12-03 | Sistema → Usuarios | Solo se podía crear y activar/desactivar; no había cómo reiniciar una clave olvidada sin correo, ni ver ingresos ni ventas de un usuario | En producción desde el 2026-12-03 (build `01a23d62…`) |
 | R-040 | 2026-12-04 | Sistema → Usuarios | Crear un usuario no enviaba ningún correo (la clave temporal solo se veía en pantalla) y no había botón «Eliminar» | En producción desde 2026-12-04 |
 | R-041 | 2026-12-04 | Mostrador (accesos rápidos, «Cartas Magic») | La categoría solo mostraba 60 productos y obligaba a elegir subcategoría; no se podía ver la carta en grande | En producción desde 2026-12-04 |
-| R-042 | 2026-12-04 | Eventos de onplay.cl | No había dónde ver los eventos de la página en Core: ni cobrar una inscripción en el mesón ni saber cuándo se vendió una entrada por la web | En curso |
+| R-042 | 2026-12-04 | Eventos de onplay.cl | No había dónde ver los eventos de la página en Core: ni cobrar una inscripción en el mesón ni saber cuándo se vendió una entrada por la web | En staging desde 2026-12-04; producción pendiente |
 
 ---
 
@@ -467,7 +467,7 @@
 
 ### R-042 · Eventos de onplay.cl: vista en Core, cobro en el mesón y ventas de la página
 
-- **Fecha:** 2026-12-04. **Estado:** En curso. **Origen:** el dueño: «desde onplay.cl obtener una vista de los eventos para poder cobrar desde el mesón y saber cuándo se vendió desde la página».
+- **Fecha:** 2026-12-04. **Estado:** En staging (build `01a24242…` a las 18:15 UTC, `/salud` ok); **producción pendiente** (el zip está subido, falta lanzar el build). **Origen:** el dueño: «desde onplay.cl obtener una vista de los eventos para poder cobrar desde el mesón y saber cuándo se vendió desde la página».
 - **Qué hay en el origen (leído el 2026-12-04):** onplay.cl usa el plugin propio «Onplay Eventos» 0.5.0 (tipo `onp_event`). Su API pública `onplay-eventos/v1` entrega eventos → fechas (cupo, disponibles, venta abierta) → entradas, y **cada entrada es un producto WooCommerce oculto** (categoría `entradas`, meta `_onp_event_date_id`). Las ventas de la página son pedidos Woo de ese producto (`wc/v3/orders?product=`), con la fecha de pago y los jugadores en `_onp_players`. La API de administración del plugin (inscritos, check-in, venta manual) **no** acepta las claves `ck_/cs_`.
 - **Decisión (corte mínimo de E5, solo lectura hacia la tienda — P2, S1):** pantalla «Eventos» (vendedor+) que lee la API pública y los pedidos con las claves que Core ya tiene; nada se escribe en onplay.cl. Cobrar en el mesón = venta normal de Core con el producto de la entrada (se trae al catálogo en el momento si el importador aún no lo vio). La categoría `entradas` de onplay.cl pasa a mapearse como `evento` / categoría Eventos.
 - **Qué se construyó:** `src/api/eventos/origen.ts` (reglas puras + test), `src/api/rutas/eventos.ts` (`GET /eventos?estado=proximos|pasados`, `GET /eventos/:eventoId/fechas/:fechaId`, `POST /eventos/entradas/:externoId/preparar`; vendedor+), `importarProductosPorIds` en `sync/importador.ts`, `mapearOnplay` (`entradas` → `evento` activo), pantalla `src/web/pantallas/Eventos.tsx` (`/eventos`, barra lateral) y el mostrador recibe la entrada por el estado de la ruta. De los jugadores solo se muestra el nombre (ni correo, ni teléfono, ni RUT).
