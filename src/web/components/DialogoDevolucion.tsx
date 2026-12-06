@@ -100,7 +100,7 @@ export function DialogoDevolucion({ abierto, venta, turnoCerrado, onCerrar, onHe
           TURNO_NO_ABIERTO: 'Abre tu caja primero: el dinero de la devolución sale de ella.',
           CANTIDAD_EXCEDE_VENTA: 'Estás devolviendo más unidades de las que quedan por devolver en una línea.',
           VENTA_ANULADA: 'Una venta anulada no admite devoluciones.',
-          CLIENTE_REQUERIDO: 'La venta no tiene cliente: no hay monedero al que devolver.',
+          CLIENTE_REQUERIDO: 'La venta no tiene cliente: no hay crédito de tienda al que devolver.',
         };
         setError(m[e.codigo] ?? `No se pudo registrar (${e.codigo}).`);
       } else {
@@ -123,7 +123,7 @@ export function DialogoDevolucion({ abierto, venta, turnoCerrado, onCerrar, onHe
           <p className="text-tit text-lab">{hecha.folio}</p>
           <p className="num text-total font-semibold text-lab">{clp(hecha.monto)}</p>
           <p className="text-chico text-lab2">
-            {hecha.medio === 'efectivo' ? 'Entrega el efectivo al cliente: ya está descontado de tu caja.' : hecha.medio === 'monedero' ? 'Quedó como saldo en el monedero del cliente.' : 'Registrado como devolución fuera del sistema (débito/transferencia); la caja no cambia.'}
+            {hecha.medio === 'efectivo' ? 'Entrega el efectivo al cliente: ya está descontado de tu caja.' : hecha.medio === 'monedero' ? 'Quedó como crédito de tienda del cliente.' : 'Registrado como devolución fuera del sistema (débito/transferencia); la caja no cambia.'}
           </p>
           <div className="flex gap-2">
             <Boton onClick={() => window.print()}>Imprimir</Boton>
@@ -195,7 +195,7 @@ export function DialogoDevolucion({ abierto, venta, turnoCerrado, onCerrar, onHe
             <Segmentado<MedioDevolucion>
               opciones={[
                 { valor: 'efectivo', etiqueta: 'Efectivo' },
-                ...(clienteConMonedero ? [{ valor: 'monedero' as const, etiqueta: 'Monedero' }] : []),
+                ...(clienteConMonedero ? [{ valor: 'monedero' as const, etiqueta: 'Crédito de tienda' }] : []),
                 { valor: 'otro', etiqueta: 'Otro (fuera del sistema)' },
               ]}
               valor={medio}

@@ -13,6 +13,7 @@ import {
   type PagoEntrada,
   type Rol, avisoWeb } from '@onplay/dominio';
 import { prisma } from '../db.js';
+import { avisarMovimientosCredito } from '../clientes/avisoCredito.js';
 import { ErrorStock, bloquearStock, contextoReserva, registrarMovimiento, ubicacionVenta } from '../stock/libro.js';
 
 const MEDIOS_VALIDOS = new Set([
@@ -212,6 +213,7 @@ export default async function rutasVentas(app: FastifyInstance) {
     }
 
     try {
+      const movimientosCredito: string[] = []; // R-046: aviso por correo tras confirmar
       const venta = await prisma.$transaction(async (tx) => {
         // E4 §6.2: cerrojo sobre la fila Cliente PRIMERO (determinista incluso
         // con cero movimientos), Correlativo SIEMPRE al final — orden fijo
@@ -352,7 +354,7 @@ export default async function rutasVentas(app: FastifyInstance) {
 
         // §6.2 paso 4: el consumo de saldo, negativo, referenciando la venta.
         if (montoMonedero > 0) {
-          await tx.movimientoMonedero.create({
+          const consumo = await tx.movimientoMonedero.create({
             data: {
               clienteId: clienteId!,
               monto: -montoMonedero,
@@ -362,6 +364,7 @@ export default async function rutasVentas(app: FastifyInstance) {
               usuarioId: req.user.sub,
             },
           });
+          movimientosCredito.push(consumo.id);
         }
         // §6.3: la venta de SRV-000001 genera la carga positiva y queda en
         // Auditoria con usuario, monto y motivo (criterio 11).
@@ -376,6 +379,7 @@ export default async function rutasVentas(app: FastifyInstance) {
               usuarioId: req.user.sub,
             },
           });
+          movimientosCredito.push(movimiento.id);
           await tx.auditoria.create({
             data: {
               usuarioId: req.user.sub,
@@ -401,6 +405,7 @@ export default async function rutasVentas(app: FastifyInstance) {
         }
         return creada;
       });
+      void avisarMovimientosCredito(req.log, movimientosCredito);
       return reply.code(201).send({ venta, advertencias });
     } catch (e) {
       // Saldo insuficiente o tope de crédito: la transacción entera se abortó (§6.2 paso 5).
@@ -583,6 +588,7 @@ export default async function rutasVentas(app: FastifyInstance) {
           detalle: 'El turno ya cerró: corresponde una devolución (E2), no una anulación',
         });
       }
+      const movimientosCredito: string[] = []; // R-046
       const anulada = await prisma.$transaction(async (tx) => {
         const v = await tx.venta.update({
           where: { id: venta.id },
@@ -598,7 +604,7 @@ export default async function rutasVentas(app: FastifyInstance) {
         // El consumo original no se toca (M4).
         if (venta.clienteId) {
           for (const pago of venta.pagos.filter((p) => p.medio === 'monedero')) {
-            await tx.movimientoMonedero.create({
+            const dev = await tx.movimientoMonedero.create({
               data: {
                 clienteId: venta.clienteId,
                 monto: pago.monto,
@@ -609,6 +615,7 @@ export default async function rutasVentas(app: FastifyInstance) {
                 usuarioId: req.user.sub,
               },
             });
+            movimientosCredito.push(dev.id);
           }
           // Caso simétrico: anular una venta de carga genera el reverso NEGATIVO
           // — si no, el cliente se llevaría el dinero Y el saldo (criterio 16).
@@ -627,6 +634,7 @@ export default async function rutasVentas(app: FastifyInstance) {
                 usuarioId: req.user.sub,
               },
             });
+            movimientosCredito.push(reverso.id);
             // Criterio 11: todo reverso queda en Auditoria con usuario, monto y nota.
             await tx.auditoria.create({
               data: {
@@ -675,6 +683,7 @@ export default async function rutasVentas(app: FastifyInstance) {
         });
         return v;
       });
+      void avisarMovimientosCredito(req.log, movimientosCredito);
       return anulada;
     },
   );

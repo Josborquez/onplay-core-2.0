@@ -19,9 +19,15 @@ function obtenerTransporte(): Transporter {
   return transporte;
 }
 
-export async function enviarCorreo(para: string, asunto: string, texto: string, html: string): Promise<void> {
+export async function enviarCorreo(
+  para: string,
+  asunto: string,
+  texto: string,
+  html: string,
+  nombreRemitente = 'OnPlay Core', // R-046: los correos a clientes salen como «OnPlay»
+): Promise<void> {
   await obtenerTransporte().sendMail({
-    from: `OnPlay Core <${entorno.smtp.remitente}>`,
+    from: `${nombreRemitente} <${entorno.smtp.remitente}>`,
     to: para,
     subject: asunto,
     text: texto,

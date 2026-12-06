@@ -14,6 +14,7 @@ import {
   type Rol,
 } from '@onplay/dominio';
 import { prisma } from '../db.js';
+import { avisarMovimientosCredito } from '../clientes/avisoCredito.js';
 import { CANALES_WOO, type CanalWoo, type ResumenClientesCanal } from '../sync/clientes.js';
 
 const MENSAJE_RUT = 'Ese RUT no es válido. Revisa el dígito verificador.';
@@ -521,6 +522,7 @@ export default async function rutasClientes(app: FastifyInstance) {
         });
         return { movimiento, saldo: saldoAnterior + monto };
       });
+      void avisarMovimientosCredito(req.log, [resultado.movimiento.id]); // R-046
       return reply.code(201).send(resultado);
     },
   );

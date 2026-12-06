@@ -298,7 +298,7 @@ export function Cliente() {
           </p>
         </div>
         <div className="shrink-0 text-right">
-          <p className="text-chico text-lab2">Saldo</p>
+          <p className="text-chico text-lab2">Crédito de tienda</p>
           <p className={`num text-total font-semibold ${ficha.saldo < 0 ? 'text-peligro' : 'text-lab'}`}>
             {clp(ficha.saldo)}
           </p>

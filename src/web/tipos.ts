@@ -117,7 +117,7 @@ export const ETIQUETA_MEDIO: Record<MedioPago, string> = {
   transferencia: 'Transferencia',
   mercadopago: 'MercadoPago',
   otro: 'Otro',
-  monedero: 'Monedero',
+  monedero: 'Crédito de tienda', // R-046: «monedero» solo queda como nombre interno
 };
 
 export const MEDIOS_ORDEN: MedioPago[] = [

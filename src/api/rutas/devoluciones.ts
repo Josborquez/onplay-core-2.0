@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { formatearFolioDevolucion, validarDevolucion } from '@onplay/dominio';
 import { prisma } from '../db.js';
+import { avisarMovimientosCredito } from '../clientes/avisoCredito.js';
 import { ErrorStock, bloquearStock, registrarMovimiento, ubicacionVenta } from '../stock/libro.js';
 
 const MEDIOS_DEVOLUCION = new Set(['efectivo', 'monedero', 'otro']);
@@ -123,6 +124,7 @@ export default async function rutasDevoluciones(app: FastifyInstance) {
       }
     }
 
+    const movimientosCredito: string[] = []; // R-046
     try {
       const creada = await prisma.$transaction(async (tx) => {
         // Orden fijo: Cliente (si monedero) → StockActual ascendente → Correlativo al final.
@@ -170,7 +172,7 @@ export default async function rutasDevoluciones(app: FastifyInstance) {
         }
         // Monedero (E4 §6.4): la devolución vuelve como saldo, positivo.
         if (medio === 'monedero') {
-          await tx.movimientoMonedero.create({
+          const abono = await tx.movimientoMonedero.create({
             data: {
               clienteId: venta.clienteId!,
               monto: calculo.monto,
@@ -181,6 +183,7 @@ export default async function rutasDevoluciones(app: FastifyInstance) {
               usuarioId: req.user.sub,
             },
           });
+          movimientosCredito.push(abono.id);
         }
         await tx.auditoria.create({
           data: {
@@ -193,6 +196,7 @@ export default async function rutasDevoluciones(app: FastifyInstance) {
         });
         return dev;
       });
+      void avisarMovimientosCredito(req.log, movimientosCredito);
       return reply.code(201).send(creada);
     } catch (e) {
       if (e instanceof ErrorStock) return reply.code(e.status).send(e.cuerpo);

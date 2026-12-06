@@ -61,6 +61,7 @@
 | R-043 | 2026-12-06 | Mostrador: voucher impreso | Al cobrar no había cómo entregarle al cliente un comprobante impreso; el dueño conectó una impresora térmica de 58 mm (MP210) al Mac del mesón | En producción desde 2026-12-06 (sin paso por staging, a pedido del dueño) |
 | R-044 | 2026-12-06 | Diálogos (todos los que usan `Dialogo`) | Al escribir en un campo de un diálogo (p. ej. un nombre) el foco saltaba a la X de cerrar después de cada letra | En producción desde 2026-12-06 |
 | R-045 | 2026-12-06 | Clientes: menú «⋯ → Cargar saldo» | El atajo de la lista solo abría la ficha; había que volver a pulsar «Cargar saldo» | En producción desde 2026-12-06 |
+| R-046 | 2026-12-06 | Clientes: crédito de tienda | El cliente no se enteraba de sus cargas ni de lo que gastaba con saldo; el dueño pidió además que «Monedero» se llame «Crédito de tienda» | En local (sin desplegar) |
 
 ---
 
@@ -505,6 +506,16 @@
 - **Qué pasaba:** `admin/Clientes.tsx` navega a `/clientes/:id#saldo`, pero `pantallas/Cliente.tsx` no leía el ancla: abría la ficha sin el diálogo V17.
 - **Corrección:** la ficha abre el diálogo cuando llega con `#saldo`, la ficha ya cargó y el usuario es encargado+; luego limpia el ancla (`replace`) para que volver o recargar no lo reabra.
 - **Recordatorio:** el crédito con límite (deuda del cliente) sigue sin pantalla: E4 Fase 5 bloqueada hasta aprobación explícita del dueño.
+
+---
+
+### R-046 · Crédito de tienda: aviso por correo al cliente y cambio de nombre
+
+- **Fecha:** 2026-12-06. **Estado:** En local (sin desplegar). **Origen:** el dueño: «al ingresar un cliente con saldo se debe de enviar el saldo, si el cliente compra se debe de enviar el movimiento para registrar, cambiar el nombre de monedero a crédito de tienda». Eligió «aviso automático al cargar» (no botón ni reporte).
+- **Decisión:** cada movimiento del libro `MovimientoMonedero` (carga por venta de `SRV-000001`, compra pagada con crédito, devolución o anulación que lo afecta, premio/ajuste/reverso desde la ficha) dispara un correo al cliente **si tiene correo registrado**. Se envía DESPUÉS de confirmar la transacción y nunca la bloquea: sin SMTP, sin correo o con error del servidor, la venta queda igual y solo se anota en el log (P6, sin cola). Remitente «OnPlay» (el resto del sistema sigue como «OnPlay Core»).
+- **Qué se construyó:** `src/api/clientes/avisoCredito.ts` (`correoMovimientoCredito` puro con test: monto con signo, folio de la venta/devolución, crédito disponible o «debes $X», últimos 5 movimientos, hora de Chile en 24 h; la **nota solo se muestra en premios** — en ajustes y reversos es interna; `avisarMovimientosCredito` agrupa por cliente y calcula el saldo por SUM); `enviarCorreo` acepta el nombre del remitente; ganchos en `POST /ventas`, anulación, `POST /ventas/:id/devoluciones` y `POST /clientes/:id/monedero`. Web: «Monedero» → «Crédito de tienda» en el medio de pago del cobro (botón crece en alto en vez de desbordar), la devolución, la ficha y la lista de clientes. El nombre interno (`monedero` en el enum, rutas y tablas) **no cambia**: renombrarlo exigiría migración sin beneficio.
+- **Verificación:** typecheck y tests (4 nuevos) limpios; vista previa del HTML revisada. **No probado:** el envío real (el `.env` local no tiene SMTP).
+- **Ojo de vocabulario:** el filtro «Con crédito» de la lista de clientes es el crédito con límite (deuda, E4 Fase 5 bloqueada), no el crédito de tienda. Si se habilita, conviene llamarlo «fiado» o «cuenta corriente».
 
 ---
 

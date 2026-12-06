@@ -303,7 +303,7 @@ export function Clientes() {
     <div className="p-4 sm:px-8 sm:py-6">
       <Encabezado
         titulo="Clientes"
-        subtitulo={datos ? `${datos.clientes.length}${datos.siguienteCursor ? '+' : ''} clientes · ${clp(enMonederos)} en monederos · ${clp(enDeuda)} en deuda` : undefined}
+        subtitulo={datos ? `${datos.clientes.length}${datos.siguienteCursor ? '+' : ''} clientes · ${clp(enMonederos)} en crédito de tienda · ${clp(enDeuda)} en deuda` : undefined}
         acciones={
           <Boton ajustado variante="principal" icono="plus" onClick={() => setNuevoAbierto(true)}>
             Nuevo cliente

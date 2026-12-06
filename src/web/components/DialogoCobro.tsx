@@ -166,7 +166,7 @@ export function DialogoCobro({
       return;
     }
     if (medio === 'monedero' && montoNum > disponibleMonedero) {
-      setError(`El monedero solo tiene ${clp(disponibleMonedero)} disponibles.`);
+      setError(`El crédito de tienda del cliente solo tiene ${clp(disponibleMonedero)} disponibles.`);
       return;
     }
     const pago: PagoNuevo = { medio, monto: montoNum };
@@ -416,11 +416,11 @@ export function DialogoCobro({
                     title={
                       deshabilitado
                         ? cliente
-                          ? 'El cliente no tiene saldo disponible.'
-                          : 'Asocia un cliente para pagar con monedero.'
+                          ? 'El cliente no tiene crédito de tienda disponible.'
+                          : 'Asocia un cliente para pagar con crédito de tienda.'
                         : undefined
                     }
-                    className={`h-tactil rounded-campo border px-2 text-cuerpo ${
+                    className={`min-h-[44px] rounded-campo border px-2 py-1 text-cuerpo leading-tight ${
                       medio === m
                         ? 'border-ac bg-ac-suave font-semibold text-lab'
                         : deshabilitado
