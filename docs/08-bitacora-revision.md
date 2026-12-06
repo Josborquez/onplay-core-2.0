@@ -59,7 +59,7 @@
 | R-041 | 2026-12-04 | Mostrador (accesos rápidos, «Cartas Magic») | La categoría solo mostraba 60 productos y obligaba a elegir subcategoría; no se podía ver la carta en grande | En producción desde 2026-12-04 |
 | R-042 | 2026-12-04 | Eventos de onplay.cl | No había dónde ver los eventos de la página en Core: ni cobrar una inscripción en el mesón ni saber cuándo se vendió una entrada por la web | En producción desde 2026-12-04 |
 | R-043 | 2026-12-06 | Mostrador: voucher impreso | Al cobrar no había cómo entregarle al cliente un comprobante impreso; el dueño conectó una impresora térmica de 58 mm (MP210) al Mac del mesón | En producción desde 2026-12-06 (sin paso por staging, a pedido del dueño) |
-| R-044 | 2026-12-06 | Diálogos (todos los que usan `Dialogo`) | Al escribir en un campo de un diálogo (p. ej. un nombre) el foco saltaba a la X de cerrar después de cada letra | Corregido en local |
+| R-044 | 2026-12-06 | Diálogos (todos los que usan `Dialogo`) | Al escribir en un campo de un diálogo (p. ej. un nombre) el foco saltaba a la X de cerrar después de cada letra | En producción desde 2026-12-06 |
 
 ---
 
@@ -491,7 +491,7 @@
 
 ### R-044 · Diálogos: el foco saltaba a la X de cerrar al escribir
 
-- **Fecha:** 2026-12-06. **Estado:** Corregido en local. **Origen:** el dueño: «al ingresar un nombre salta la x de cerrar» (input de `Campo`, `components/base.tsx`).
+- **Fecha:** 2026-12-06. **Estado:** En producción desde 2026-12-06 (zip `core20.zip`, build junto con R-043). **Origen:** el dueño: «al ingresar un nombre salta la x de cerrar» (input de `Campo`, `components/base.tsx`).
 - **Qué pasaba:** el efecto de `Dialogo` que atrapa el foco dependía de `onCerrar`; los llamadores la pasan como flecha nueva en cada render, así que cada tecla re-ejecutaba el efecto: devolvía el foco al abridor y luego al primer enfocable del diálogo, que es la X.
 - **Corrección:** `onCerrar` y `cerrable` se leen desde refs y el efecto depende solo de `abierto`. Al abrir, si un hijo ya tomó el foco (`autoFocus`) se respeta; si no, va al primer enfocable que no sea la X.
 - **Pendiente aparte:** `Toast.tsx` tiene el mismo patrón (`[duracion, onCerrar]`): reinicia el temporizador en cada render, no roba foco. No se tocó.
