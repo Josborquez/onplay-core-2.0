@@ -437,6 +437,12 @@ export function DialogoCobro({
                 );
               })}
             </div>
+            {/* R-046: escribir el nombre no asocia al cliente; sin esto el botón bloqueado no se explica. */}
+            {!cliente && nombreLibre.trim() !== '' ? (
+              <p className="text-chico text-lab2">
+                Para pagar con crédito de tienda, elige al cliente en la lista bajo «Cliente»; escrito a mano queda solo como nombre.
+              </p>
+            ) : null}
 
             <div className="mt-4 grid grid-cols-2 gap-3">
               <CampoMonto etiqueta="Monto" valor={monto} onValor={setMonto} />

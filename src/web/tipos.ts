@@ -113,7 +113,7 @@ export interface LineaCarrito {
 export const ETIQUETA_MEDIO: Record<MedioPago, string> = {
   efectivo: 'Efectivo',
   debito: 'Débito',
-  credito: 'Crédito',
+  credito: 'Tarjeta de crédito', // R-046: no confundir con «Crédito de tienda»
   transferencia: 'Transferencia',
   mercadopago: 'MercadoPago',
   otro: 'Otro',
