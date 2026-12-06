@@ -198,8 +198,14 @@ interface PropsDialogo {
 export function Dialogo({ abierto, titulo, onCerrar, cerrable = true, ancho = 480, sobreTitulo, subtitulo, rol = 'dialog', children }: PropsDialogo) {
   const ref = useRef<HTMLDivElement>(null);
   const abridor = useRef<HTMLElement | null>(null);
+  // R-044: los llamadores pasan `onCerrar` como flecha nueva en cada render; si el efecto
+  // dependiera de ella se re-ejecutaría con cada tecla y devolvería el foco a la X.
+  const cerrarRef = useRef(onCerrar);
+  const cerrableRef = useRef(cerrable);
+  cerrarRef.current = onCerrar;
+  cerrableRef.current = cerrable;
 
-  // Atrapa el foco y lo devuelve al abridor al cerrarse (05-SDD §9).
+  // Atrapa el foco y lo devuelve al abridor al cerrarse (05-SDD §9). Solo corre al abrir.
   useEffect(() => {
     if (!abierto) return;
     abridor.current = document.activeElement as HTMLElement;
@@ -208,11 +214,15 @@ export function Dialogo({ abierto, titulo, onCerrar, cerrable = true, ancho = 48
       Array.from(
         nodo?.querySelectorAll<HTMLElement>('button, input, textarea, select, [tabindex]:not([tabindex="-1"])') ?? [],
       ).filter((e) => !e.hasAttribute('disabled'));
-    enfocables()[0]?.focus();
+    // Si un hijo ya tomó el foco (autoFocus) se respeta; si no, el primer campo, no la X.
+    if (!nodo?.contains(document.activeElement)) {
+      const lista = enfocables();
+      (lista.find((e) => e.getAttribute('aria-label') !== 'Cerrar') ?? lista[0])?.focus();
+    }
     const alTeclear = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && cerrable) {
+      if (e.key === 'Escape' && cerrableRef.current) {
         e.stopPropagation();
-        onCerrar?.();
+        cerrarRef.current?.();
       }
       if (e.key === 'Tab') {
         const lista = enfocables();
@@ -233,7 +243,7 @@ export function Dialogo({ abierto, titulo, onCerrar, cerrable = true, ancho = 48
       nodo?.removeEventListener('keydown', alTeclear);
       abridor.current?.focus();
     };
-  }, [abierto, cerrable, onCerrar]);
+  }, [abierto]);
 
   if (!abierto) return null;
   return (

@@ -59,6 +59,7 @@
 | R-041 | 2026-12-04 | Mostrador (accesos rápidos, «Cartas Magic») | La categoría solo mostraba 60 productos y obligaba a elegir subcategoría; no se podía ver la carta en grande | En producción desde 2026-12-04 |
 | R-042 | 2026-12-04 | Eventos de onplay.cl | No había dónde ver los eventos de la página en Core: ni cobrar una inscripción en el mesón ni saber cuándo se vendió una entrada por la web | En producción desde 2026-12-04 |
 | R-043 | 2026-12-06 | Mostrador: voucher impreso | Al cobrar no había cómo entregarle al cliente un comprobante impreso; el dueño conectó una impresora térmica de 58 mm (MP210) al Mac del mesón | En producción desde 2026-12-06 (sin paso por staging, a pedido del dueño) |
+| R-044 | 2026-12-06 | Diálogos (todos los que usan `Dialogo`) | Al escribir en un campo de un diálogo (p. ej. un nombre) el foco saltaba a la X de cerrar después de cada letra | Corregido en local |
 
 ---
 
@@ -485,6 +486,15 @@
 - **Qué se construyó (solo web):** `src/web/components/Voucher.tsx` (portal directo en `<body>` porque el diálogo lleva `no-imprimir`; `imprimirVoucher()` fija `@page` en 58 mm × el alto medido del contenido para no avanzar papel en blanco y limpia al terminar; `ENCABEZADO_VOUCHER` concentra nombre, líneas y pie; preferencia «imprimir siempre» por equipo en `localStorage` `onplay.voucherAuto`, como el tema). CSS en `index.css` (`.voucher-58`, 48 mm imprimibles, monoespaciada 9 pt, solo visible con `body.imprimiendo-voucher`). `DialogoCobro` guarda una foto de la venta en el éxito (líneas, descuento, pagos, vendedor, cliente, folio o «pendiente» si quedó en la cola offline) y muestra «Imprimir voucher» (tecla I) y la casilla «Imprimir siempre al cobrar». Con impresión automática el voucher sale apenas se registra la venta y el cierre de 2 s corre después; sin ella, la pantalla de éxito espera 6 s (antes 2) para dar tiempo a pulsar Imprimir; Enter sigue adelantando.
 - **Verificación:** typecheck y tests limpios; el voucher renderizado en Chrome sin interfaz a PDF da una página de 57,8 mm de ancho con folio, fecha en hora de Chile, líneas largas partidas, descuento, pagos mixtos y vuelto. **No probado:** la impresión real en la MP210 del mesón (depende del driver del Mac: el tamaño de papel de la impresora debe ser 58 mm y los márgenes «Ninguno» en el diálogo de Chrome).
 - **Agendado:** reimprimir el voucher de una venta pasada desde «Mis ventas»; impresión directa sin el diálogo de Chrome (modo kiosco `--kiosk-printing` o servicio ESC/POS local).
+
+---
+
+### R-044 · Diálogos: el foco saltaba a la X de cerrar al escribir
+
+- **Fecha:** 2026-12-06. **Estado:** Corregido en local. **Origen:** el dueño: «al ingresar un nombre salta la x de cerrar» (input de `Campo`, `components/base.tsx`).
+- **Qué pasaba:** el efecto de `Dialogo` que atrapa el foco dependía de `onCerrar`; los llamadores la pasan como flecha nueva en cada render, así que cada tecla re-ejecutaba el efecto: devolvía el foco al abridor y luego al primer enfocable del diálogo, que es la X.
+- **Corrección:** `onCerrar` y `cerrable` se leen desde refs y el efecto depende solo de `abierto`. Al abrir, si un hijo ya tomó el foco (`autoFocus`) se respeta; si no, va al primer enfocable que no sea la X.
+- **Pendiente aparte:** `Toast.tsx` tiene el mismo patrón (`[duracion, onCerrar]`): reinicia el temporizador en cada render, no roba foco. No se tocó.
 
 ---
 
