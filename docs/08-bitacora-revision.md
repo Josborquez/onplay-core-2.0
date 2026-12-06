@@ -58,7 +58,7 @@
 | R-040 | 2026-12-04 | Sistema → Usuarios | Crear un usuario no enviaba ningún correo (la clave temporal solo se veía en pantalla) y no había botón «Eliminar» | En producción desde 2026-12-04 |
 | R-041 | 2026-12-04 | Mostrador (accesos rápidos, «Cartas Magic») | La categoría solo mostraba 60 productos y obligaba a elegir subcategoría; no se podía ver la carta en grande | En producción desde 2026-12-04 |
 | R-042 | 2026-12-04 | Eventos de onplay.cl | No había dónde ver los eventos de la página en Core: ni cobrar una inscripción en el mesón ni saber cuándo se vendió una entrada por la web | En producción desde 2026-12-04 |
-| R-043 | 2026-12-06 | Mostrador: voucher impreso | Al cobrar no había cómo entregarle al cliente un comprobante impreso; el dueño conectó una impresora térmica de 58 mm (MP210) al Mac del mesón | En revisión (rama `r043-voucher-58mm`) |
+| R-043 | 2026-12-06 | Mostrador: voucher impreso | Al cobrar no había cómo entregarle al cliente un comprobante impreso; el dueño conectó una impresora térmica de 58 mm (MP210) al Mac del mesón | En producción desde 2026-12-06 (sin paso por staging, a pedido del dueño) |
 
 ---
 
@@ -479,7 +479,7 @@
 
 ### R-043 · Mostrador: voucher de compra impreso en la térmica de 58 mm
 
-- **Fecha:** 2026-12-06. **Estado:** En revisión (rama `r043-voucher-58mm`, sin desplegar). **Origen:** el dueño: «tengo conectada una impresora móvil al Mac y quiero poder imprimir los voucher de compra a los clientes al hacer la compra». Impresora MP210 (térmica genérica de 58 mm, USB/Bluetooth), conectada por USB.
+- **Fecha:** 2026-12-06. **Estado:** En producción desde 2026-12-06 (el dueño pidió subirlo directo; no pasó por `core-staging`). Impresión real en la MP210 pendiente de confirmar. **Origen:** el dueño: «tengo conectada una impresora móvil al Mac y quiero poder imprimir los voucher de compra a los clientes al hacer la compra». Impresora MP210 (térmica genérica de 58 mm, USB/Bluetooth), conectada por USB.
 - **Qué pasaba:** la pantalla «Venta registrada» del cobro (V3) mostraba folio, total y vuelto y se cerraba sola a los 2 s. Nada imprimía la venta; solo el cierre de turno y la devolución usan `window.print()`.
 - **Decisión:** imprimir desde el navegador (sin servicio local ni dependencias, P6), con un formato de ticket de 58 mm. Es un **comprobante interno, no una boleta** (01 §2.3: facturación SII fuera de alcance); el papel lo dice.
 - **Qué se construyó (solo web):** `src/web/components/Voucher.tsx` (portal directo en `<body>` porque el diálogo lleva `no-imprimir`; `imprimirVoucher()` fija `@page` en 58 mm × el alto medido del contenido para no avanzar papel en blanco y limpia al terminar; `ENCABEZADO_VOUCHER` concentra nombre, líneas y pie; preferencia «imprimir siempre» por equipo en `localStorage` `onplay.voucherAuto`, como el tema). CSS en `index.css` (`.voucher-58`, 48 mm imprimibles, monoespaciada 9 pt, solo visible con `body.imprimiendo-voucher`). `DialogoCobro` guarda una foto de la venta en el éxito (líneas, descuento, pagos, vendedor, cliente, folio o «pendiente» si quedó en la cola offline) y muestra «Imprimir voucher» (tecla I) y la casilla «Imprimir siempre al cobrar». Con impresión automática el voucher sale apenas se registra la venta y el cierre de 2 s corre después; sin ella, la pantalla de éxito espera 6 s (antes 2) para dar tiempo a pulsar Imprimir; Enter sigue adelantando.
