@@ -4,7 +4,7 @@
 // "Cargar saldo" que abre el diálogo V17 (premio/ajuste/reverso — la carga
 // con dinero va SIEMPRE por una venta de SRV-000001 en el mostrador, §6.3).
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ErrorApi, api } from '../api.js';
 import { Banner, Boton, CampoMonto, Cargando, Dialogo, Insignia, Segmentado, Vacio } from '../components/base.js';
 import { useConfirmar } from '../components/Confirmar.js';
@@ -214,6 +214,18 @@ export function Cliente() {
     setMovimientos(null);
     cargar();
   }, [cargar]);
+
+  // R-045: el menú «⋯ → Cargar saldo» de la lista llega con #saldo; abre el diálogo una vez
+  // que la ficha cargó (solo encargado+) y limpia el ancla para que volver/recargar no lo reabra.
+  const location = useLocation();
+  const navegar = useNavigate();
+  const fichaLista = ficha !== 'cargando' && ficha !== null;
+  const puedeCargar = usuario ? rolAlcanza(usuario.rol, 'encargado') : false;
+  useEffect(() => {
+    if (location.hash !== '#saldo' || !fichaLista) return;
+    if (puedeCargar) setDialogoAbierto(true);
+    navegar({ pathname: location.pathname, search: location.search }, { replace: true });
+  }, [location.hash, location.pathname, location.search, fichaLista, puedeCargar, navegar]);
 
   const guardarMovimiento = (motivo: MotivoMonedero, monto: number, nota: string) => {
     if (!id) return;

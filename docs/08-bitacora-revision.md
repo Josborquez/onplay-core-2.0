@@ -60,6 +60,7 @@
 | R-042 | 2026-12-04 | Eventos de onplay.cl | No había dónde ver los eventos de la página en Core: ni cobrar una inscripción en el mesón ni saber cuándo se vendió una entrada por la web | En producción desde 2026-12-04 |
 | R-043 | 2026-12-06 | Mostrador: voucher impreso | Al cobrar no había cómo entregarle al cliente un comprobante impreso; el dueño conectó una impresora térmica de 58 mm (MP210) al Mac del mesón | En producción desde 2026-12-06 (sin paso por staging, a pedido del dueño) |
 | R-044 | 2026-12-06 | Diálogos (todos los que usan `Dialogo`) | Al escribir en un campo de un diálogo (p. ej. un nombre) el foco saltaba a la X de cerrar después de cada letra | En producción desde 2026-12-06 |
+| R-045 | 2026-12-06 | Clientes: menú «⋯ → Cargar saldo» | El atajo de la lista solo abría la ficha; había que volver a pulsar «Cargar saldo» | En producción desde 2026-12-06 |
 
 ---
 
@@ -495,6 +496,15 @@
 - **Qué pasaba:** el efecto de `Dialogo` que atrapa el foco dependía de `onCerrar`; los llamadores la pasan como flecha nueva en cada render, así que cada tecla re-ejecutaba el efecto: devolvía el foco al abridor y luego al primer enfocable del diálogo, que es la X.
 - **Corrección:** `onCerrar` y `cerrable` se leen desde refs y el efecto depende solo de `abierto`. Al abrir, si un hijo ya tomó el foco (`autoFocus`) se respeta; si no, va al primer enfocable que no sea la X.
 - **Pendiente aparte:** `Toast.tsx` tiene el mismo patrón (`[duracion, onCerrar]`): reinicia el temporizador en cada render, no roba foco. No se tocó.
+
+---
+
+### R-045 · Clientes: el atajo «Cargar saldo» de la lista no abría el diálogo
+
+- **Fecha:** 2026-12-06. **Estado:** En producción desde 2026-12-06. **Origen:** revisión a pedido del dueño («¿se puede cargar crédito de tienda a los clientes?»): sí se puede (venta de `SRV-000001` en el mostrador o «Cargar saldo» de la ficha), pero el atajo del menú de la lista fallaba.
+- **Qué pasaba:** `admin/Clientes.tsx` navega a `/clientes/:id#saldo`, pero `pantallas/Cliente.tsx` no leía el ancla: abría la ficha sin el diálogo V17.
+- **Corrección:** la ficha abre el diálogo cuando llega con `#saldo`, la ficha ya cargó y el usuario es encargado+; luego limpia el ancla (`replace`) para que volver o recargar no lo reabra.
+- **Recordatorio:** el crédito con límite (deuda del cliente) sigue sin pantalla: E4 Fase 5 bloqueada hasta aprobación explícita del dueño.
 
 ---
 
