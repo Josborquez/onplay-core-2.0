@@ -372,6 +372,8 @@ export function Mostrador() {
       <DialogoCobro
         abierto={dialogo === 'cobro'}
         total={total}
+        lineas={carrito}
+        descuento={descuento || 0}
         enLinea={enLinea}
         cliente={cliente}
         nombreLibre={nombreLibre}

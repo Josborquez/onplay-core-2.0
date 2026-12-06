@@ -58,6 +58,7 @@
 | R-040 | 2026-12-04 | Sistema → Usuarios | Crear un usuario no enviaba ningún correo (la clave temporal solo se veía en pantalla) y no había botón «Eliminar» | En producción desde 2026-12-04 |
 | R-041 | 2026-12-04 | Mostrador (accesos rápidos, «Cartas Magic») | La categoría solo mostraba 60 productos y obligaba a elegir subcategoría; no se podía ver la carta en grande | En producción desde 2026-12-04 |
 | R-042 | 2026-12-04 | Eventos de onplay.cl | No había dónde ver los eventos de la página en Core: ni cobrar una inscripción en el mesón ni saber cuándo se vendió una entrada por la web | En producción desde 2026-12-04 |
+| R-043 | 2026-12-06 | Mostrador: voucher impreso | Al cobrar no había cómo entregarle al cliente un comprobante impreso; el dueño conectó una impresora térmica de 58 mm (MP210) al Mac del mesón | En revisión (rama `r043-voucher-58mm`) |
 
 ---
 
@@ -473,6 +474,17 @@
 - **Qué se construyó:** `src/api/eventos/origen.ts` (reglas puras + test), `src/api/rutas/eventos.ts` (`GET /eventos?estado=proximos|pasados`, `GET /eventos/:eventoId/fechas/:fechaId`, `POST /eventos/entradas/:externoId/preparar`; vendedor+), `importarProductosPorIds` en `sync/importador.ts`, `mapearOnplay` (`entradas` → `evento` activo), pantalla `src/web/pantallas/Eventos.tsx` (`/eventos`, barra lateral) y el mostrador recibe la entrada por el estado de la ruta. De los jugadores solo se muestra el nombre (ni correo, ni teléfono, ni RUT).
 - **Verificación (local contra onplay.cl real, solo lecturas a la tienda):** «Pasados» lista 12 de 13 con cupo; el League Challenge del 02-12 muestra 15 vendidas en la página (última pagada 02-12 18:57), 17 pedidos con fecha y medio de pago (2 anulados), cupo 24, quedan 9. «Cobrar en el mostrador» creó `EVT-2026-0009` y dejó la entrada en la venta (una sola vez, también cuando hubo que abrir turno antes); cobrada como V-2026-00027, la vista pasó a 1 en el mesón, «quedan 8» y el aviso de que la página sigue mostrando 9. Un producto que no es entrada → 422 `NO_ES_ENTRADA`; sin sesión → 401. Typecheck, 216 tests y build limpios.
 - **Límite conocido:** la página **no se entera** de lo cobrado en el mesón: su cupo no baja. La pantalla muestra «quedan N» restando lo cobrado en Core, pero la web puede seguir vendiendo esos cupos. Descontar el cupo en la página (venta manual del plugin, con ticket y QR) exige una credencial de administración de WordPress y abrir escritura al canal: **Agendado (E5)**, decisión del dueño. La entidad `evento` propia, inscripción y check-in de E5 tampoco se construyen aquí.
+
+---
+
+### R-043 · Mostrador: voucher de compra impreso en la térmica de 58 mm
+
+- **Fecha:** 2026-12-06. **Estado:** En revisión (rama `r043-voucher-58mm`, sin desplegar). **Origen:** el dueño: «tengo conectada una impresora móvil al Mac y quiero poder imprimir los voucher de compra a los clientes al hacer la compra». Impresora MP210 (térmica genérica de 58 mm, USB/Bluetooth), conectada por USB.
+- **Qué pasaba:** la pantalla «Venta registrada» del cobro (V3) mostraba folio, total y vuelto y se cerraba sola a los 2 s. Nada imprimía la venta; solo el cierre de turno y la devolución usan `window.print()`.
+- **Decisión:** imprimir desde el navegador (sin servicio local ni dependencias, P6), con un formato de ticket de 58 mm. Es un **comprobante interno, no una boleta** (01 §2.3: facturación SII fuera de alcance); el papel lo dice.
+- **Qué se construyó (solo web):** `src/web/components/Voucher.tsx` (portal directo en `<body>` porque el diálogo lleva `no-imprimir`; `imprimirVoucher()` fija `@page` en 58 mm × el alto medido del contenido para no avanzar papel en blanco y limpia al terminar; `ENCABEZADO_VOUCHER` concentra nombre, líneas y pie; preferencia «imprimir siempre» por equipo en `localStorage` `onplay.voucherAuto`, como el tema). CSS en `index.css` (`.voucher-58`, 48 mm imprimibles, monoespaciada 9 pt, solo visible con `body.imprimiendo-voucher`). `DialogoCobro` guarda una foto de la venta en el éxito (líneas, descuento, pagos, vendedor, cliente, folio o «pendiente» si quedó en la cola offline) y muestra «Imprimir voucher» (tecla I) y la casilla «Imprimir siempre al cobrar». Con impresión automática el voucher sale apenas se registra la venta y el cierre de 2 s corre después; sin ella, la pantalla de éxito espera 6 s (antes 2) para dar tiempo a pulsar Imprimir; Enter sigue adelantando.
+- **Verificación:** typecheck y tests limpios; el voucher renderizado en Chrome sin interfaz a PDF da una página de 57,8 mm de ancho con folio, fecha en hora de Chile, líneas largas partidas, descuento, pagos mixtos y vuelto. **No probado:** la impresión real en la MP210 del mesón (depende del driver del Mac: el tamaño de papel de la impresora debe ser 58 mm y los márgenes «Ninguno» en el diálogo de Chrome).
+- **Agendado:** reimprimir el voucher de una venta pasada desde «Mis ventas»; impresión directa sin el diálogo de Chrome (modo kiosco `--kiosk-printing` o servicio ESC/POS local).
 
 ---
 

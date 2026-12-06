@@ -163,3 +163,55 @@ textarea {
 .solo-imprimir {
   display: none;
 }
+
+/* R-043: voucher de 58 mm para la impresora térmica (MP210). Solo existe en papel:
+   en pantalla no se ve, y al imprimirlo (body.imprimiendo-voucher) es lo único visible.
+   Mientras se imprime también se muestra fuera de la pantalla para medir su alto. */
+.voucher-58 {
+  display: none;
+  width: 48mm; /* área imprimible de un rollo de 58 mm */
+  padding: 2mm 0;
+  color: #000;
+  background: #fff;
+  font-family: 'Courier New', ui-monospace, monospace;
+  font-size: 9pt;
+  line-height: 1.25;
+  word-break: break-word;
+}
+body.imprimiendo-voucher .voucher-58 {
+  display: block;
+  position: absolute;
+  left: -10000px;
+  top: 0;
+}
+@media print {
+  body.imprimiendo-voucher > *:not(.voucher-58) {
+    display: none !important;
+  }
+  body.imprimiendo-voucher .voucher-58 {
+    position: static;
+    margin: 0 auto;
+  }
+}
+.voucher-58 .v-centro {
+  text-align: center;
+}
+.voucher-58 .v-grande {
+  font-size: 11pt;
+  font-weight: 700;
+}
+.voucher-58 .v-chico {
+  font-size: 8pt;
+}
+.voucher-58 .v-fila {
+  display: flex;
+  justify-content: space-between;
+  gap: 2mm;
+}
+.voucher-58 .v-linea {
+  margin-bottom: 1mm;
+}
+.voucher-58 .v-sep {
+  border-top: 1px dashed #000;
+  margin: 1.5mm 0;
+}

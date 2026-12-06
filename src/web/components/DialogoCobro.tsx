@@ -4,11 +4,12 @@
 // elegirlo el monto se precarga con min(falta, disponible). La API revalida.
 import { useEffect, useRef, useState } from 'react';
 import { ErrorApi } from '../api.js';
-import { ETIQUETA_MEDIO, MEDIOS_ORDEN, rolAlcanza, type ClienteResumen, type MedioPago, type PagoNuevo, type ReservadoWeb } from '../tipos.js';
+import { ETIQUETA_MEDIO, MEDIOS_ORDEN, rolAlcanza, type ClienteResumen, type LineaCarrito, type MedioPago, type PagoNuevo, type ReservadoWeb } from '../tipos.js';
 import { useSesion } from '../sesion.js';
 import { clp } from '../utils/formato.js';
 import { Banner, Boton, Campo, CampoMonto, Dialogo, Insignia } from './base.js';
 import { SelectorCliente } from './SelectorCliente.js';
+import { imprimirVoucher, useVoucherAutomatico, Voucher, type DatosVoucher } from './Voucher.js';
 
 const CON_REFERENCIA: MedioPago[] = ['debito', 'credito', 'transferencia'];
 
@@ -18,6 +19,8 @@ interface Exito {
   total: number;
   vuelto: number;
   advertencias: { precio: number; stockNegativo: string[] };
+  /** R-043: foto de la venta para el voucher (el carrito se limpia al seguir vendiendo). */
+  voucher: DatosVoucher;
 }
 
 type Forzar = { forzarReservado?: { nota: string } };
@@ -25,6 +28,9 @@ type Forzar = { forzarReservado?: { nota: string } };
 interface Props {
   abierto: boolean;
   total: number;
+  /** R-043: líneas y descuento de la venta, para el voucher impreso. */
+  lineas: LineaCarrito[];
+  descuento: number;
   enLinea: boolean;
   /** V15 (E4): cliente asociado a la venta; vive en el Mostrador para llegar al cuerpo. */
   cliente: ClienteResumen | null;
@@ -47,6 +53,8 @@ interface Props {
 export function DialogoCobro({
   abierto,
   total,
+  lineas,
+  descuento,
   enLinea,
   cliente,
   nombreLibre,
@@ -74,6 +82,9 @@ export function DialogoCobro({
   const [error, setError] = useState('');
   const [exito, setExito] = useState<Exito | null>(null);
   const refEfectivo = useRef<HTMLButtonElement>(null);
+  const [voucherAuto, setVoucherAuto] = useVoucherAutomatico();
+  // R-043: mientras se imprime, la pantalla de éxito no se cierra sola.
+  const [imprimio, setImprimio] = useState(false);
 
   const asignado = pagos.reduce((s, p) => s + p.monto, 0);
   const falta = total - asignado;
@@ -103,16 +114,36 @@ export function DialogoCobro({
     setEnviando(false);
     setError('');
     setExito(null);
+    setImprimio(false);
     const id = setTimeout(() => refEfectivo.current?.focus(), 0);
     return () => clearTimeout(id);
   }, [abierto, total]);
 
-  // Éxito: 2 segundos y de vuelta al mostrador (Enter lo adelanta).
+  // R-043: con «imprimir siempre», el voucher sale apenas se registra la venta.
+  // Se espera un cuadro para que el portal del voucher esté montado y medible.
+  useEffect(() => {
+    if (!exito || !voucherAuto) return;
+    const id = setTimeout(() => {
+      imprimirVoucher();
+      setImprimio(true);
+    }, 50);
+    return () => clearTimeout(id);
+  }, [exito, voucherAuto]);
+
+  // Éxito: 2 segundos y de vuelta al mostrador (Enter lo adelanta). Con impresión
+  // automática el plazo corre después de imprimir; con impresión manual se espera
+  // a que el vendedor elija (Enter o Imprimir).
   useEffect(() => {
     if (!exito) return;
-    const id = setTimeout(onListo, 2000);
+    if (voucherAuto && !imprimio) return;
+    const id = setTimeout(onListo, voucherAuto ? 2000 : 6000);
     return () => clearTimeout(id);
-  }, [exito, onListo]);
+  }, [exito, onListo, voucherAuto, imprimio]);
+
+  const imprimir = () => {
+    imprimirVoucher();
+    setImprimio(true);
+  };
 
   const elegirMedio = (m: MedioPago) => {
     if (m === 'monedero') {
@@ -166,9 +197,20 @@ export function DialogoCobro({
   const vueltoDe = (lista: PagoNuevo[]) =>
     lista.reduce((s, p) => s + (p.montoRecibido != null ? p.montoRecibido - p.monto : 0), 0);
 
+  const fotoVoucher = (folio: string | null): DatosVoucher => ({
+    folio,
+    fecha: new Date().toISOString(),
+    vendedor: usuario?.nombre ?? null,
+    cliente: cliente?.nombre ?? (nombreLibre.trim() || null),
+    lineas: lineas.map((l) => ({ descripcion: l.descripcion, cantidad: l.cantidad, precioUnitario: l.precioUnitario })),
+    descuento,
+    total,
+    pagos,
+  });
+
   const encolar = (extra?: Forzar) => {
     onEncolar(pagos, extra);
-    setExito({ folio: null, total, vuelto: vueltoDe(pagos), advertencias: { precio: 0, stockNegativo: [] } });
+    setExito({ folio: null, total, vuelto: vueltoDe(pagos), advertencias: { precio: 0, stockNegativo: [] }, voucher: fotoVoucher(null) });
   };
 
   const confirmar = async (extra?: Forzar) => {
@@ -188,7 +230,7 @@ export function DialogoCobro({
     try {
       const r = await onConfirmar(pagos, extra);
       setReservado(null);
-      setExito({ folio: r.folio, total, vuelto: vueltoDe(pagos), advertencias: r.advertencias });
+      setExito({ folio: r.folio, total, vuelto: vueltoDe(pagos), advertencias: r.advertencias, voucher: fotoVoucher(r.folio) });
     } catch (e) {
       if (!(e instanceof ErrorApi)) {
         // La red se cayó a mitad del cobro: se encola igual (la idempotencyKey
@@ -233,6 +275,9 @@ export function DialogoCobro({
       if (e.key === 'Enter') {
         e.preventDefault();
         onListo();
+      } else if (e.key === 'i' || e.key === 'I') {
+        e.preventDefault();
+        imprimir();
       }
       return;
     }
@@ -293,7 +338,17 @@ export function DialogoCobro({
                 El stock quedó en negativo: {exito.advertencias.stockNegativo.join(', ')}. Avisa al encargado para un recuento.
               </p>
             ) : null}
-            <p className="text-chico text-lab3">Enter para seguir vendiendo.</p>
+            <div className="mt-2 flex w-full flex-col gap-2">
+              <Boton variante={voucherAuto ? 'secundario' : 'principal'} onClick={imprimir}>
+                {imprimio ? 'Imprimir otra copia' : 'Imprimir voucher'}
+              </Boton>
+              <label className="flex items-center justify-center gap-2 text-chico text-lab2">
+                <input type="checkbox" checked={voucherAuto} onChange={(e) => setVoucherAuto(e.target.checked)} />
+                Imprimir siempre al cobrar (en este equipo)
+              </label>
+            </div>
+            <p className="text-chico text-lab3">I para imprimir · Enter para seguir vendiendo.</p>
+            <Voucher datos={exito.voucher} />
           </div>
         ) : (
           <>
