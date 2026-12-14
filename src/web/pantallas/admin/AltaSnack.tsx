@@ -3,6 +3,9 @@
 // deriva de la categoría y SIEMPRE se envía explícito: sin él nacería
 // `indeterminado` y el SKU saldría IND-… en vez de SNK-… (02-SDD §6.4).
 // R-035: la categoría solo ofrece Snacks y sus subcategorías, con «Nueva categoría» al lado.
+// Rediseño v2, R-047: misma anatomía del backoffice (encabezado con subtítulo, botones ajustados);
+// el «Guardado como SNK-…» llega como aviso al pie (2 s) y el error del servidor queda junto al
+// botón. El flujo de teclado no cambia: Enter guarda, conserva la categoría y vuelve al nombre.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ErrorApi } from '../../api.js';
@@ -10,7 +13,8 @@ import { buscarLocal, categorias, hidratarCatalogo, olvidarCategorias, refrescar
 import { useEnLinea } from '../../tema.js';
 import type { TipoProducto } from '../../tipos.js';
 import { clp } from '../../utils/formato.js';
-import { Banner, Boton, Campo, CampoMonto, Dialogo, PieDialogo } from '../../components/base.js';
+import { Banner, Boton, Campo, CampoMonto, Dialogo, ErrorForm, PieDialogo } from '../../components/base.js';
+import { Icono } from '../../components/iconos.js';
 import { useAvisos } from '../../components/Toast.js';
 import { aplanarCategorias, Encabezado, Selecto, type OpcionCategoria } from './util.js';
 
@@ -120,7 +124,6 @@ export function AltaSnack() {
   const [codigoBarras, setCodigoBarras] = useState('');
   const [errores, setErrores] = useState<{ nombre?: string; precio?: string; categoria?: string }>({});
   const [guardando, setGuardando] = useState(false);
-  const [exito, setExito] = useState<string | null>(null); // "Guardado como SNK-000018."
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
   const refNombre = useRef<HTMLInputElement>(null);
   const enLinea = useEnLinea();
@@ -178,7 +181,8 @@ export function AltaSnack() {
       setNombre('');
       setPrecio('');
       setCodigoBarras('');
-      setExito(`Guardado como ${creado.sku}.`);
+      // Confirmación de 2 s con el código asignado (V6).
+      avisar({ tono: 'ok', titulo: `Guardado como ${creado.sku}.`, detalle: nombre.trim(), duracion: 2000 });
       refNombre.current?.focus();
       void refrescarCatalogo(); // así el próximo aviso de duplicado ya lo conoce
     } catch (err) {
@@ -192,16 +196,9 @@ export function AltaSnack() {
     }
   };
 
-  // Confirmación de 2 s con el código asignado (V6).
-  useEffect(() => {
-    if (!exito) return;
-    const id = setTimeout(() => setExito(null), 2000);
-    return () => clearTimeout(id);
-  }, [exito]);
-
   return (
-    <div className="mx-auto w-full max-w-[560px] p-4">
-      <Encabezado titulo="Alta rápida de snack" subtitulo="Enter guarda y deja listo el siguiente." />
+    <div className="mx-auto w-full max-w-[560px] p-4 sm:py-6">
+      <Encabezado titulo="Alta rápida de snack" subtitulo="Enter guarda y deja listo el siguiente: se conserva la categoría y el cursor vuelve al nombre." />
       {cargadas && !raiz ? (
         <div className="mb-4">
           <Banner tono="alerta">No existe la categoría «Snacks». Revisa las semillas en Sistema.</Banner>
@@ -219,11 +216,14 @@ export function AltaSnack() {
             autoFocus
           />
           {duplicado ? (
-            <p className="mt-1 text-chico text-alerta">
-              Ya existe «{duplicado.nombre}» a {clp(duplicado.precioVenta)}.{' '}
-              <Link to={`/admin/productos?q=${encodeURIComponent(duplicado.nombre)}`} className="underline">
-                Verlo en Productos
-              </Link>
+            <p className="mt-1 flex items-start gap-[6px] text-chico text-alerta" role="status">
+              <Icono nombre="alerta" tamano={14} trazo={2} clase="mt-[2px] shrink-0" />
+              <span>
+                Ya existe «{duplicado.nombre}» a {clp(duplicado.precioVenta)}.{' '}
+                <Link to={`/admin/productos?q=${encodeURIComponent(duplicado.nombre)}`} className="underline">
+                  Verlo en Productos
+                </Link>
+              </span>
             </p>
           ) : null}
         </div>
@@ -240,8 +240,8 @@ export function AltaSnack() {
             />
           </div>
           <div className={errores.categoria ? 'mb-[22px]' : undefined}>
-            <Boton ajustado onClick={() => setNuevaAbierta(true)} deshabilitado={!raiz || !enLinea}>
-              + Nueva categoría
+            <Boton ajustado icono="plus" onClick={() => setNuevaAbierta(true)} deshabilitado={!raiz || !enLinea}>
+              Nueva categoría
             </Boton>
           </div>
         </div>
@@ -252,19 +252,20 @@ export function AltaSnack() {
           onChange={(e) => setCodigoBarras(e.target.value)}
         />
 
-        {errorServidor ? <Banner tono="peligro">{errorServidor}</Banner> : null}
-        {exito ? <Banner tono="ok">{exito}</Banner> : null}
-
-        <Boton
-          type="submit"
-          variante="principal"
-          tamano="grande"
-          cargando={guardando}
-          deshabilitado={!enLinea}
-          motivoDeshabilitado={!enLinea ? 'Necesitas conexión para esto.' : undefined}
-        >
-          Guardar y otro
-        </Boton>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-sep pt-4">
+          <div className="min-w-0 flex-1">{errorServidor ? <ErrorForm>{errorServidor}</ErrorForm> : null}</div>
+          <Boton
+            ajustado
+            type="submit"
+            variante="principal"
+            tamano="grande"
+            cargando={guardando}
+            deshabilitado={!enLinea}
+            motivoDeshabilitado={!enLinea ? 'Necesitas conexión para esto.' : undefined}
+          >
+            Guardar y otro
+          </Boton>
+        </div>
       </form>
       <DialogoNuevaCategoria abierto={nuevaAbierta} padre={raiz} onCerrar={() => setNuevaAbierta(false)} onCreada={(c) => void alCrearCategoria(c)} />
     </div>

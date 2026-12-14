@@ -1,11 +1,16 @@
 // Auditoría (02-SDD §8, encargado+). 05-SDD la marca bloqueada por §14 H2,
 // pero GET /auditoria existe en el contrato desde la Fase 3: H2 quedó resuelto.
 // La bitácora humana: quién hizo qué y con qué valores (§4.1).
+// Rediseño v2, R-047: filtros fluidos y `Tabla`; el cambio de precio se lee en la fila y el resto
+// de los valores se despliega bajo ella como JSON.
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { clp, fecha, hora } from '../../utils/formato.js';
-import { Banner, Boton, Cargando, Insignia, Vacio } from '../../components/base.js';
-import { Encabezado, Paginacion, Selecto } from './util.js';
+import { Cargando, Insignia, Vacio } from '../../components/base.js';
+import { Icono } from '../../components/iconos.js';
+import { CeldaDoble, Tabla, type Columna } from '../../components/Tabla.js';
+import { useAvisos } from '../../components/Toast.js';
+import { Encabezado, Filtro, Filtros, Paginacion, Selecto } from './util.js';
 
 interface Registro {
   id: string;
@@ -16,6 +21,12 @@ interface Registro {
   valorAnterior: Record<string, unknown> | null;
   valorNuevo: Record<string, unknown> | null;
   creadoEn: string;
+}
+
+interface Respuesta {
+  total: number;
+  porPagina: number;
+  registros: Registro[];
 }
 
 const ENTIDADES = [
@@ -43,58 +54,123 @@ const ACCIONES = [
 const ETIQUETA_ACCION = Object.fromEntries(ACCIONES.map((a) => [a.valor, a.etiqueta]));
 
 /** El cambio de precio se muestra legible; el resto, como JSON plegado. */
-function Cambio({ registro }: { registro: Registro }) {
-  if (
-    registro.accion === 'cambiar_precio' &&
-    typeof registro.valorAnterior?.precioVenta === 'number' &&
-    typeof registro.valorNuevo?.precioVenta === 'number'
-  ) {
-    return (
-      <span className="num text-chico text-lab2">
-        {clp(registro.valorAnterior.precioVenta)} → {clp(registro.valorNuevo.precioVenta)}
-      </span>
-    );
-  }
-  if (!registro.valorAnterior && !registro.valorNuevo) return null;
-  return (
-    <details>
-      <summary className="cursor-pointer text-chico text-lab3">Valores</summary>
-      <pre className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono text-chico text-lab2">
-        {JSON.stringify({ anterior: registro.valorAnterior, nuevo: registro.valorNuevo }, null, 2)}
-      </pre>
-    </details>
-  );
+function esCambioDePrecio(r: Registro): boolean {
+  return r.accion === 'cambiar_precio' && typeof r.valorAnterior?.precioVenta === 'number' && typeof r.valorNuevo?.precioVenta === 'number';
+}
+
+function tieneValores(r: Registro): boolean {
+  return !esCambioDePrecio(r) && (!!r.valorAnterior || !!r.valorNuevo);
 }
 
 export function Auditoria() {
+  const { avisar } = useAvisos();
   const [entidad, setEntidad] = useState('');
   const [accion, setAccion] = useState('');
   const [pagina, setPagina] = useState(1);
-  const [datos, setDatos] = useState<{ total: number; porPagina: number; registros: Registro[] } | null>(null);
-  const [error, setError] = useState(false);
+  const [datos, setDatos] = useState<Respuesta | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
 
   const cargar = useCallback(async () => {
-    setError(false);
+    setCargando(true);
     const p = new URLSearchParams({ pagina: String(pagina) });
     if (entidad) p.set('entidad', entidad);
     if (accion) p.set('accion', accion);
     try {
-      setDatos(await api<{ total: number; porPagina: number; registros: Registro[] }>(`/auditoria?${p}`));
+      setDatos(await api<Respuesta>(`/auditoria?${p}`));
     } catch {
-      setError(true);
+      avisar({
+        tono: 'error',
+        titulo: 'No se pudo cargar la auditoría.',
+        detalle: 'Revisa la conexión y vuelve a intentar.',
+        accion: { etiqueta: 'Reintentar', onClick: () => void cargar() },
+      });
+    } finally {
+      setCargando(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entidad, accion, pagina]);
 
   useEffect(() => {
     void cargar();
   }, [cargar]);
 
-  return (
-    <div className="p-4">
-      <Encabezado titulo="Auditoría" />
+  const conmutar = (id: string) =>
+    setAbiertos((prev) => {
+      const sig = new Set(prev);
+      if (sig.has(id)) sig.delete(id);
+      else sig.add(id);
+      return sig;
+    });
 
-      <div className="mb-3 flex flex-wrap items-end gap-3">
-        <div className="w-[176px]">
+  const columnas: Columna<Registro>[] = [
+    {
+      clave: 'cuando',
+      titulo: 'Fecha · Usuario',
+      ancho: 'minmax(0,1fr)',
+      enTarjeta: 'titulo',
+      render: (r) => <CeldaDoble principal={r.usuario.nombre} secundaria={`${fecha(r.creadoEn)} ${hora(r.creadoEn)}`} mono={false} />,
+    },
+    {
+      clave: 'accion',
+      titulo: 'Acción',
+      ancho: '160px',
+      enTarjeta: 'cifra',
+      render: (r) => <Insignia>{ETIQUETA_ACCION[r.accion] ?? r.accion}</Insignia>,
+    },
+    {
+      clave: 'entidad',
+      titulo: 'Sobre',
+      ancho: 'minmax(0,1fr)',
+      prioridad: 2,
+      enTarjeta: 'cifra',
+      render: (r) => <CeldaDoble principal={<span className="text-lab2">{r.entidad}</span>} secundaria={r.entidadId} />,
+    },
+    {
+      clave: 'cambio',
+      titulo: 'Cambio',
+      ancho: '200px',
+      enTarjeta: 'cifra',
+      render: (r) => {
+        if (esCambioDePrecio(r)) {
+          return (
+            <span className="num text-cuerpo text-lab2">
+              {clp(r.valorAnterior?.precioVenta as number)} → {clp(r.valorNuevo?.precioVenta as number)}
+            </span>
+          );
+        }
+        if (!tieneValores(r)) return <span className="text-lab3">—</span>;
+        const abierto = abiertos.has(r.id);
+        return (
+          <button
+            type="button"
+            onClick={() => conmutar(r.id)}
+            aria-expanded={abierto}
+            className="inline-flex min-h-tactil items-center gap-2 text-cuerpo text-lab2"
+          >
+            <Icono nombre={abierto ? 'chevronAbajo' : 'chevronDerecha'} tamano={16} clase="shrink-0 text-lab3" />
+            {abierto ? 'Ocultar valores' : 'Ver valores'}
+          </button>
+        );
+      },
+    },
+  ];
+
+  const etiquetaEntidad = ENTIDADES.find((e) => e.valor === entidad)?.etiqueta;
+
+  return (
+    <div className="p-4 sm:px-8 sm:py-6">
+      <Encabezado
+        titulo="Auditoría"
+        subtitulo={
+          datos
+            ? `Quién hizo qué y con qué valores · ${datos.total} registro${datos.total === 1 ? '' : 's'}${entidad || accion ? ' con estos filtros' : ''}`
+            : 'Quién hizo qué y con qué valores'
+        }
+      />
+
+      <Filtros>
+        <Filtro ancho="0 1 200px">
           <Selecto
             etiqueta="Entidad"
             valor={entidad}
@@ -105,8 +181,8 @@ export function Auditoria() {
             opciones={ENTIDADES}
             vacia="Todas"
           />
-        </div>
-        <div className="w-[176px]">
+        </Filtro>
+        <Filtro ancho="0 1 200px">
           <Selecto
             etiqueta="Acción"
             valor={accion}
@@ -117,45 +193,42 @@ export function Auditoria() {
             opciones={ACCIONES}
             vacia="Todas"
           />
-        </div>
-      </div>
+        </Filtro>
+      </Filtros>
 
-      {error ? (
-        <div className="mb-3">
-          <Banner tono="peligro" accion={<Boton onClick={() => void cargar()}>Reintentar</Boton>}>
-            No se pudo cargar la auditoría. Revisa la conexión y vuelve a intentar.
-          </Banner>
-        </div>
-      ) : null}
-
-      {datos === null ? (
+      {datos === null && cargando ? (
         <Cargando />
-      ) : datos.registros.length === 0 ? (
-        <div className="rounded-tarjeta bg-bg p-4 shadow-tarjeta">
-          <Vacio mensaje="No hay registros con estos filtros." />
-        </div>
       ) : (
-        <>
-          <ul className="divide-y divide-sep overflow-hidden rounded-tarjeta bg-bg shadow-tarjeta">
-            {datos.registros.map((r) => (
-              <li key={r.id} className="px-4 py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-chico text-lab3">
-                    {fecha(r.creadoEn)} {hora(r.creadoEn)}
-                  </span>
-                  <span className="text-cuerpo text-lab">{r.usuario.nombre}</span>
-                  <Insignia>{ETIQUETA_ACCION[r.accion] ?? r.accion}</Insignia>
-                  <span className="text-chico text-lab2">{r.entidad}</span>
-                  <span className="font-mono text-chico text-lab3">{r.entidadId}</span>
-                </div>
-                <div className="mt-1">
-                  <Cambio registro={r} />
-                </div>
-              </li>
-            ))}
-          </ul>
-          <Paginacion pagina={pagina} porPagina={datos.porPagina} total={datos.total} onPagina={setPagina} />
-        </>
+        <Tabla
+          columnas={columnas}
+          filas={datos?.registros ?? []}
+          clave={(r) => r.id}
+          cargando={cargando}
+          resumen={
+            datos ? (
+              <>
+                <strong className="num font-semibold text-lab">{datos.total}</strong> registro{datos.total === 1 ? '' : 's'}
+                {etiquetaEntidad ? ` · ${etiquetaEntidad.toLowerCase()}` : ''}
+                {accion ? ` · ${(ETIQUETA_ACCION[accion] ?? accion).toLowerCase()}` : ''}
+              </>
+            ) : (
+              'Sin datos'
+            )
+          }
+          vacio={<Vacio mensaje="No hay registros con estos filtros." />}
+          detalle={(r) =>
+            tieneValores(r) && abiertos.has(r.id) ? (
+              <pre className="whitespace-pre-wrap break-words font-mono text-chico text-lab2">
+                {JSON.stringify({ anterior: r.valorAnterior, nuevo: r.valorNuevo }, null, 2)}
+              </pre>
+            ) : null
+          }
+          pie={
+            datos && datos.total > datos.porPagina ? (
+              <Paginacion pagina={pagina} porPagina={datos.porPagina} total={datos.total} onPagina={setPagina} sustantivo="registros" />
+            ) : undefined
+          }
+        />
       )}
     </div>
   );

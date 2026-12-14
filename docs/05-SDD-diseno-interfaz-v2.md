@@ -6,7 +6,7 @@
 | **Versión** | 2.0 · complementa a `05-SDD-diseno-interfaz-etapa1_1.md` (v1.1), que sigue vigente para el mostrador (V0–V4) y para tokens, tipografía, espaciado y accesibilidad |
 | **Fecha** | 10 de septiembre de 2026 |
 | **Origen** | Brief `docs/12-brief-diseno-ux.md` (R-028) → proyecto de Claude Design «Rediseño UX onplay-core» (`Rediseño UX onplay-core.dc.html`, pantallas 1a–1i) → implementación R-029 |
-| **Estado** | **Implementado el 2026-09-10** en `src/web` (barra, componentes compartidos, Stock, Compras, Clientes y reemplazo de `window.confirm` en toda la app). Las pantallas no listadas en §7 siguen con el patrón viejo y se migran una a una |
+| **Estado** | **Implementado el 2026-09-10** en `src/web` (barra, componentes compartidos, Stock, Compras, Clientes y reemplazo de `window.confirm` en toda la app). El resto del backoffice se migró el 2026-12-14 (R-047, ver §7) |
 
 Este documento describe **lo que se construyó** a partir del diseño. Cada sección nombra la pantalla del canvas (1a…1i), el hallazgo del brief que resuelve (H1–H6) y el archivo que lo implementa.
 
@@ -119,7 +119,7 @@ Capitalizadas, con `Insignia` (borde + texto, nunca relleno). El saldo y la deud
 | 1h | Tabla → tarjetas | `Tabla.tsx` | §5 |
 | 1i | V18 Clientes | `pantallas/admin/Clientes.tsx` | Subtítulo «N clientes · $X en monederos · $Y en deuda»; pestañas con conteo de duplicados; tabla Cliente · Contacto · Saldo (16 px, 600) · Última compra con menú Ver ficha / Cargar saldo; «Candidatos de las tiendas web» como sección plegable con tabla y Vincular de 44 px; toasts al vincular |
 
-**Pendientes de migrar al patrón** (siguen funcionando con los componentes v1.1): Productos, Alta de snack, Alertas, Recuentos, Ventas, Turnos, Reportes, Duplicados, Auditoría, Pedidos online, Discrepancias, Tiendas web, Sistema, ficha de cliente. Regla para migrarlas: mismo orden que §4, `Tabla` en vez de `<table>`, toasts en vez de `Banner` de resultado, `Boton ajustado` en acciones.
+**Migradas el 2026-12-14 (R-047):** Productos, Alta de snack, Alertas, Recuentos (lista y detalle), Ventas, Turnos, Reportes (ventas), Duplicados, Auditoría, Pedidos online, Discrepancias, Tiendas web, Sistema y ficha de cliente; el detalle por pantalla está en `08` R-047. `Tabla` ganó `detalle(fila)` para el contenido desplegado bajo una fila (ficha del producto, líneas de un pedido, resumen de un turno, JSON de auditoría). No queda ninguna pantalla del backoffice con el patrón v1.1; el mostrador (V0–V4) sigue con v1.1 a propósito. **Pendiente:** revisión visual en dispositivo.
 
 ---
 

@@ -1,13 +1,16 @@
-// V22 — Alertas de stock (03-SDD §8, C6): Negativos, Sin stock, Bajo mínimo y Web
-// («último en la web» / «reservado para pedido web pagado», §6.9). Cada fila tiene acción directa:
-// Ajustar (V21) o Recontar (nuevo recuento con ese producto).
+// V22 — Alertas de stock (03-SDD §8, C6; rediseño v2, R-047): Negativos, Sin stock, Bajo mínimo y Web
+// («último en la web» / «reservado para pedido web pagado», §6.9) en una sola `Tabla`, con pestañas
+// por grupo que llevan los conteos del servidor. Cada fila tiene su menú «⋯»: Recontar (nuevo
+// recuento con ese producto), Ajustar o Ingresar (V21). El resultado llega como toast.
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
-import { Banner, Boton, Cargando, Insignia, Vacio } from '../../components/base.js';
+import { Banner, Boton, Cargando, Insignia, Segmentado, Vacio } from '../../components/base.js';
 import { DialogoMovimientoStock, type MotivoManual } from '../../components/DialogoMovimientoStock.js';
+import { Tabla, type Columna } from '../../components/Tabla.js';
+import { useAvisos } from '../../components/Toast.js';
 import { fecha } from '../../utils/formato.js';
-import { Encabezado } from './util.js';
+import { Encabezado, Filtros } from './util.js';
 
 interface Fila {
   id: string;
@@ -34,19 +37,56 @@ interface Respuesta {
   web: FilaWeb[];
 }
 
+type Grupo = 'negativos' | 'quiebres' | 'bajos' | 'web';
+type FiltroGrupo = Grupo | 'todas';
+
+/** Una alerta de la tabla: el producto más el grupo en que cayó (un producto puede estar en dos). */
+interface FilaAlerta {
+  clave: string;
+  grupo: Grupo;
+  producto: Fila;
+  web: FilaWeb | null;
+}
+
+const VACIO_GRUPO: Record<FiltroGrupo, string> = {
+  todas: 'Sin alertas. Todo lo que controla stock está en orden.',
+  negativos: 'Ningún producto en negativo.',
+  quiebres: 'Ningún quiebre.',
+  bajos: 'Nada bajo el mínimo.',
+  web: 'La web no marca últimas unidades.',
+};
+
+const NOMBRE_GRUPO: Record<Grupo, string> = {
+  negativos: 'en negativo',
+  quiebres: 'sin stock',
+  bajos: 'bajo el mínimo',
+  web: 'en la web',
+};
+
+function insigniaDe(f: FilaAlerta): { texto: string; tono: 'peligro' | 'alerta' } {
+  if (f.grupo === 'negativos') return { texto: 'Negativo', tono: 'peligro' };
+  if (f.grupo === 'quiebres') return { texto: 'Sin stock', tono: 'peligro' };
+  if (f.grupo === 'bajos') return { texto: 'Bajo mínimo', tono: 'alerta' };
+  return f.web?.nivel === 'reservado' ? { texto: 'Reservado web', tono: 'peligro' } : { texto: 'Último en la web', tono: 'alerta' };
+}
+
 export function Alertas() {
   const navigate = useNavigate();
+  const { avisar } = useAvisos();
   const [datos, setDatos] = useState<Respuesta | null>(null);
+  const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(false);
-  const [aviso, setAviso] = useState('');
+  const [grupo, setGrupo] = useState<FiltroGrupo>('todas');
   const [dialogo, setDialogo] = useState<{ producto: Fila; motivo: MotivoManual } | null>(null);
   const [ubicacionVentaId, setUbicacionVentaId] = useState<string | null>(null);
 
   const cargar = useCallback(() => {
     setError(false);
+    setCargando(true);
     api<Respuesta>('/stock/alertas')
       .then(setDatos)
-      .catch(() => setError(true));
+      .catch(() => setError(true))
+      .finally(() => setCargando(false));
   }, []);
 
   useEffect(() => {
@@ -55,12 +95,6 @@ export function Alertas() {
       .then((r) => setUbicacionVentaId(r.ubicaciones.find((u) => u.esVenta)?.id ?? null))
       .catch(() => {});
   }, [cargar]);
-
-  useEffect(() => {
-    if (!aviso) return;
-    const id = setTimeout(() => setAviso(''), 5000);
-    return () => clearTimeout(id);
-  }, [aviso]);
 
   // Recontar: crea un recuento en la ubicación de venta con solo ese producto y abre el detalle.
   const recontar = async (p: Fila) => {
@@ -72,92 +106,141 @@ export function Alertas() {
       });
       navigate(`/admin/recuentos/${r.id}`);
     } catch {
-      setError(true);
+      avisar({
+        tono: 'error',
+        titulo: 'No se pudo crear el recuento.',
+        detalle: `«${p.nombre}» quedó igual. Revisa la conexión y vuelve a intentar.`,
+        accion: { etiqueta: 'Reintentar', onClick: () => void recontar(p) },
+      });
     }
   };
 
-  const Seccion = ({ titulo, tono, filas, vacio, extra }: { titulo: string; tono: 'peligro' | 'alerta' | 'neutro'; filas: Fila[]; vacio: string; extra?: (f: Fila) => React.ReactNode }) => (
-    <section className="mb-4">
-      <h2 className="mb-1 flex items-center gap-2 text-cuerpo font-semibold text-lab">
-        {titulo}
-        <Insignia tono={filas.length > 0 ? tono : 'ok'}>{filas.length}</Insignia>
-      </h2>
-      {filas.length === 0 ? (
-        <p className="text-chico text-lab3">{vacio}</p>
-      ) : (
-        <ul className="divide-y divide-sep overflow-hidden rounded-tarjeta bg-bg shadow-tarjeta">
-          {filas.map((f) => (
-            <li key={`${f.id}-${(f as FilaWeb).canalId ?? ''}`} className="flex min-h-fila flex-wrap items-center gap-3 px-3 py-2">
-              <span className="min-w-0 flex-1">
-                <Link to={`/admin/productos?q=${encodeURIComponent(f.nombre)}`} className="block truncate text-cuerpo text-lab underline-offset-2 hover:underline">
-                  {f.nombre}
-                </Link>
-                <span className="block font-mono text-chico text-lab3">
-                  {f.sku} · stock {f.stockTotal ?? '—'}
-                  {f.stockMinimo > 0 ? ` · mínimo ${f.stockMinimo}` : ''}
-                  {extra ? extra(f) : null}
-                </span>
+  const porGrupo = (g: Grupo): FilaAlerta[] =>
+    !datos
+      ? []
+      : g === 'web'
+        ? datos.web.map((w) => ({ clave: `web-${w.id}-${w.canalId}`, grupo: g, producto: w, web: w }))
+        : datos[g].map((p) => ({ clave: `${g}-${p.id}`, grupo: g, producto: p, web: null }));
+  const filas = grupo === 'todas' ? [...porGrupo('negativos'), ...porGrupo('quiebres'), ...porGrupo('bajos'), ...porGrupo('web')] : porGrupo(grupo);
+  const total = datos ? datos.conteos.negativos + datos.conteos.quiebres + datos.conteos.bajos + datos.conteos.web : null;
+
+  const columnas: Columna<FilaAlerta>[] = [
+    {
+      clave: 'producto',
+      titulo: 'Producto',
+      ancho: 'minmax(0,1fr)',
+      render: (f) => {
+        const w = f.web;
+        return (
+          <span className="flex min-w-0 flex-col gap-[2px]">
+            <Link to={`/admin/productos?q=${encodeURIComponent(f.producto.nombre)}`} className="truncate text-cuerpo text-lab underline-offset-2 hover:underline">
+              {f.producto.nombre}
+            </Link>
+            <span className="truncate font-mono text-chico text-lab3">{f.producto.sku}</span>
+            {w ? (
+              <span className={`text-chico ${w.nivel === 'reservado' ? 'text-peligro' : 'text-alerta'}`}>
+                {w.nivel === 'reservado' ? `Agotado en ${w.canalId} con ${w.stockVenta} en tienda: reservado para un pedido web pagado` : `Último en ${w.canalId}`}
+                {w.stockCanalEn ? ` (${fecha(w.stockCanalEn)})` : ''}
               </span>
-              <span className="flex shrink-0 gap-1">
-                <BotonChico onClick={() => void recontar(f)}>Recontar</BotonChico>
-                <BotonChico onClick={() => setDialogo({ producto: f, motivo: 'ajuste' })}>Ajustar</BotonChico>
-                <BotonChico onClick={() => setDialogo({ producto: f, motivo: 'compra' })}>Ingresar</BotonChico>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
+            ) : null}
+          </span>
+        );
+      },
+    },
+    {
+      clave: 'stock',
+      titulo: 'Stock',
+      ancho: '80px',
+      alinear: 'derecha',
+      enTarjeta: 'cifra',
+      render: (f) => {
+        const n = f.producto.stockTotal;
+        return <span className={`num text-[16px] font-semibold ${n != null && n < 0 ? 'text-peligro' : 'text-lab'}`}>{n ?? '—'}</span>;
+      },
+    },
+    {
+      clave: 'minimo',
+      titulo: 'Mínimo',
+      ancho: '80px',
+      alinear: 'derecha',
+      prioridad: 2,
+      enTarjeta: 'cifra',
+      render: (f) => <span className="num text-lab3">{f.producto.stockMinimo > 0 ? f.producto.stockMinimo : '—'}</span>,
+    },
+    {
+      clave: 'alerta',
+      titulo: 'Alerta',
+      ancho: '152px',
+      enTarjeta: 'cifra',
+      render: (f) => {
+        const i = insigniaDe(f);
+        return <Insignia tono={i.tono}>{i.texto}</Insignia>;
+      },
+    },
+  ];
 
   return (
-    <div className="p-4">
+    <div className="p-4 sm:px-8 sm:py-6">
       <Encabezado
+        migas={[{ a: '/admin/stock', etiqueta: 'Stock' }]}
         titulo="Alertas de stock"
-        extra={
-          <Link to="/admin/stock" className="text-chico text-lab2 underline underline-offset-2">
-            ← Stock
-          </Link>
-        }
+        subtitulo={total === null ? 'Inventario' : total === 0 ? 'Inventario · sin alertas' : `Inventario · ${total} alerta${total === 1 ? '' : 's'} por revisar`}
       />
-      {aviso ? (
-        <div className="mb-3">
-          <Banner tono="ok">{aviso}</Banner>
-        </div>
-      ) : null}
+
       {error ? (
-        <div className="mb-3">
-          <Banner tono="peligro" accion={<Boton onClick={cargar}>Reintentar</Boton>}>
+        <div className="mb-4">
+          <Banner
+            tono="peligro"
+            accion={
+              <Boton ajustado onClick={cargar}>
+                Reintentar
+              </Boton>
+            }
+          >
             No se pudieron cargar las alertas.
           </Banner>
         </div>
       ) : null}
+
       {!datos ? (
-        <Cargando />
-      ) : datos.conteos.negativos + datos.conteos.quiebres + datos.conteos.bajos + datos.conteos.web === 0 ? (
-        <div className="rounded-tarjeta bg-bg p-4 shadow-tarjeta">
-          <Vacio mensaje="Sin alertas. Todo lo que controla stock está en orden." />
-        </div>
+        error ? null : (
+          <Cargando />
+        )
       ) : (
         <>
-          <Seccion titulo="Negativos" tono="peligro" filas={datos.negativos} vacio="Ningún producto en negativo." />
-          <Seccion titulo="Sin stock" tono="peligro" filas={datos.quiebres} vacio="Ningún quiebre." />
-          <Seccion titulo="Bajo mínimo" tono="alerta" filas={datos.bajos} vacio="Nada bajo el mínimo." />
-          <Seccion
-            titulo="En la web"
-            tono="alerta"
-            filas={datos.web}
-            vacio="La web no marca últimas unidades."
-            extra={(f) => {
-              const w = f as FilaWeb;
-              return (
-                <span className={w.nivel === 'reservado' ? 'text-peligro' : 'text-alerta'}>
-                  {' · '}
-                  {w.nivel === 'reservado' ? `agotado en ${w.canalId} con ${w.stockVenta} en tienda: reservado para un pedido web pagado` : `último en ${w.canalId}`}
-                  {w.stockCanalEn ? ` (${fecha(w.stockCanalEn)})` : ''}
-                </span>
-              );
-            }}
+          <Filtros>
+            <Segmentado<FiltroGrupo>
+              fijo
+              valor={grupo}
+              onChange={(v) => setGrupo(v ?? 'todas')}
+              opciones={[
+                { valor: 'todas', etiqueta: 'Todas', conteo: total },
+                { valor: 'negativos', etiqueta: 'Negativos', conteo: datos.conteos.negativos },
+                { valor: 'quiebres', etiqueta: 'Sin stock', conteo: datos.conteos.quiebres },
+                { valor: 'bajos', etiqueta: 'Bajo mínimo', conteo: datos.conteos.bajos },
+                { valor: 'web', etiqueta: 'En la web', conteo: datos.conteos.web },
+              ]}
+            />
+          </Filtros>
+
+          <Tabla
+            columnas={columnas}
+            filas={filas}
+            clave={(f) => f.clave}
+            cargando={cargando}
+            resumen={
+              <>
+                <strong className="num font-semibold text-lab">{filas.length}</strong> alerta{filas.length === 1 ? '' : 's'}
+                {grupo !== 'todas' ? ` · ${NOMBRE_GRUPO[grupo]}` : ' · un producto puede aparecer en más de un grupo'}
+              </>
+            }
+            vacio={<Vacio mensaje={VACIO_GRUPO[grupo]} />}
+            menu={(f) => [
+              { etiqueta: 'Recontar', onClick: () => void recontar(f.producto), deshabilitado: !ubicacionVentaId, motivo: 'Falta la ubicación de venta.' },
+              { etiqueta: 'Ajustar', onClick: () => setDialogo({ producto: f.producto, motivo: 'ajuste' }) },
+              { etiqueta: 'Ingresar', onClick: () => setDialogo({ producto: f.producto, motivo: 'compra' }) },
+              { etiqueta: 'Ver en productos', onClick: () => navigate(`/admin/productos?q=${encodeURIComponent(f.producto.nombre)}`), separadorAntes: true },
+            ]}
           />
         </>
       )}
@@ -169,18 +252,10 @@ export function Alertas() {
         ubicacionInicialId={ubicacionVentaId}
         onCerrar={() => setDialogo(null)}
         onHecho={(m) => {
-          setAviso(m);
+          avisar({ tono: 'ok', titulo: 'Movimiento guardado.', detalle: m });
           cargar();
         }}
       />
     </div>
-  );
-}
-
-function BotonChico({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button type="button" onClick={onClick} className="h-[32px] rounded border border-sep bg-bg px-2 text-chico text-lab2 hover:border-ac hover:text-lab">
-      {children}
-    </button>
   );
 }

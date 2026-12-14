@@ -35,9 +35,11 @@ interface Props<T> {
   atenuada?: (fila: T) => boolean;
   /** Fuerza el modo tarjeta aunque haya ancho. */
   tarjetas?: boolean;
+  /** Contenido desplegado bajo la fila (R-047): `null` = fila plegada. Quien llama guarda qué fila está abierta. */
+  detalle?: (fila: T) => ReactNode | null;
 }
 
-export function Tabla<T>({ columnas, filas, clave, menu, resumen, resumenDerecha, pie, cargando, vacio, atenuada, tarjetas }: Props<T>) {
+export function Tabla<T>({ columnas, filas, clave, menu, resumen, resumenDerecha, pie, cargando, vacio, atenuada, tarjetas, detalle }: Props<T>) {
   const { ancho } = useAncho();
   const modoTarjeta = tarjetas || ancho < 640;
   const visibles = columnas.filter((c) => {
@@ -91,6 +93,7 @@ export function Tabla<T>({ columnas, filas, clave, menu, resumen, resumenDerecha
                     </div>
                   </div>
                   {menu ? <MenuAcciones items={menu(f)} /> : <span />}
+                  {detalle?.(f) ? <div className="col-span-2 min-w-0 border-t border-sep pr-2 pt-3">{detalle(f)}</div> : null}
                 </article>
               );
             })}
@@ -106,17 +109,16 @@ export function Tabla<T>({ columnas, filas, clave, menu, resumen, resumenDerecha
               {menu ? <span /> : null}
             </div>
             {filas.map((f) => (
-              <div
-                key={clave(f)}
-                className={`grid min-h-fila items-center gap-4 border-t border-sep py-[6px] pl-4 pr-2 ${atenuada?.(f) ? 'opacity-70' : ''}`}
-                style={{ gridTemplateColumns: pistas }}
-              >
-                {visibles.map((c) => (
-                  <div key={c.clave} className={`min-w-0 ${c.alinear === 'derecha' ? 'text-right' : ''}`}>
-                    {c.render(f)}
-                  </div>
-                ))}
-                {menu ? <MenuAcciones items={menu(f)} /> : null}
+              <div key={clave(f)} className="border-t border-sep">
+                <div className={`grid min-h-fila items-center gap-4 py-[6px] pl-4 pr-2 ${atenuada?.(f) ? 'opacity-70' : ''}`} style={{ gridTemplateColumns: pistas }}>
+                  {visibles.map((c) => (
+                    <div key={c.clave} className={`min-w-0 ${c.alinear === 'derecha' ? 'text-right' : ''}`}>
+                      {c.render(f)}
+                    </div>
+                  ))}
+                  {menu ? <MenuAcciones items={menu(f)} /> : null}
+                </div>
+                {detalle?.(f) ? <div className="min-w-0 border-t border-sep bg-bg2 px-4 py-3">{detalle(f)}</div> : null}
               </div>
             ))}
           </>

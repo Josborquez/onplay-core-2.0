@@ -62,6 +62,7 @@
 | R-044 | 2026-12-06 | Diálogos (todos los que usan `Dialogo`) | Al escribir en un campo de un diálogo (p. ej. un nombre) el foco saltaba a la X de cerrar después de cada letra | En producción desde 2026-12-06 |
 | R-045 | 2026-12-06 | Clientes: menú «⋯ → Cargar saldo» | El atajo de la lista solo abría la ficha; había que volver a pulsar «Cargar saldo» | En producción desde 2026-12-06 |
 | R-046 | 2026-12-06 | Clientes: crédito de tienda | El cliente no se enteraba de sus cargas ni de lo que gastaba con saldo; el dueño pidió además que «Monedero» se llame «Crédito de tienda» | En producción desde 2026-12-06 |
+| R-047 | 2026-12-14 | Backoffice: pantallas con el patrón v1.1 | Catorce pantallas seguían sin el rediseño v2 de R-029 (tablas con scroll, hileras de botones chicos, avisos arriba de la página) | Hecho en local (typecheck, tests y build limpios); pendiente la revisión visual y staging |
 
 ---
 
@@ -517,6 +518,32 @@
 - **Verificación:** typecheck y tests (4 nuevos) limpios; vista previa del HTML revisada. Envío real confirmado por el dueño en staging (llegó el correo de una carga).
 - **Hallazgo en la prueba (staging):** «el cliente quiere pagar con crédito de tienda y está bloqueada la opción». Causa: escribir el nombre en «Cliente» del cobro NO asocia al cliente (queda como `clienteNombre` libre, M3) hasta hacer clic en él en la lista; el botón bloqueado solo se explicaba con un `title` al pasar el mouse. Reproducido en Chrome sin interfaz en local. Corrección: aviso visible bajo los medios de pago cuando hay nombre escrito sin cliente elegido, y el medio `credito` pasa a «Tarjeta de crédito» para no confundirlo con «Crédito de tienda». Verificado de punta a punta en local: elegir de la lista habilita el botón, venta V-2026-00004 pagada con crédito de tienda, saldo $1.000 → $400. El pago mixto (crédito de tienda + otro medio) ya existía desde E4 F3; verificado: V-2026-00005 = $400 crédito + $200 efectivo, saldo → $0.
 - **Ojo de vocabulario:** el filtro «Con crédito» de la lista de clientes es el crédito con límite (deuda, E4 Fase 5 bloqueada), no el crédito de tienda. Si se habilita, conviene llamarlo «fiado» o «cuenta corriente».
+
+---
+
+### R-047 · Rediseño v2 en las pantallas que faltaban
+
+- **Fecha:** 2026-12-14. **Estado:** Hecho en local; **pendiente** la revisión visual del dueño y el paso a staging. **Origen:** el dueño: «migra las pantallas que faltan» (las pendientes de R-029, spec `docs/05-SDD-diseno-interfaz-v2.md` §7).
+- **Alcance:** solo presentación; ninguna ruta de la API, cuerpo de petición, regla de negocio ni permiso cambia (P1). Se comparó cada llamada `api()`/`descargar()` antes y después: son las mismas. Regla de §7: mismo orden que §4, `Tabla` en vez de `<table>` o listas, toasts en vez de `Banner` de resultado, `Boton ajustado`, menú «⋯» de 44 px por fila, errores en el campo o en `PieDialogo`.
+- **Componente compartido:** `Tabla` gana `detalle(fila)` para desplegar contenido bajo una fila.
+- **Pantallas:**
+  - **Productos:** tabla con resumen y paginación; la ficha (canales, stock, kardex) se despliega bajo la fila en lista y sigue en diálogo en grilla; el precio se cambia desde el menú de la fila o la ficha (ya no es un botón en la celda); Todos / Activos / Inactivos.
+  - **Alta de snack:** mismo flujo de teclado; «Guardado como SNK-…» es un toast de 2 s y el error del servidor queda junto al botón.
+  - **Duplicados:** pares lado a lado en una tarjeta; resultado de la fusión en toast; los botones se bloquean mientras corre otra fusión.
+  - **Alertas:** una sola tabla con pestañas Todas / Negativos / Sin stock / Bajo mínimo / En la web (conteos del endpoint) y Recontar / Ajustar / Ingresar en el menú.
+  - **Recuentos:** lista en tabla con pestañas por estado; detalle con migas, pie fijo (Contados · Con diferencia · Avance + Descartar / Cerrar recuento) y la última lectura del escáner como línea bajo el campo (un toast por lectura taparía el pie). El foco permanente del escáner ahora respeta menús, selectores y diálogos.
+  - **Ventas:** tabla con detalle desplegable, Devolver… / Anular… en el menú (anular deshabilitado con el motivo de turno cerrado), anuladas atenuadas.
+  - **Turnos:** tabla con el resumen del turno desplegable (tres cifras, medios de pago, movimientos de caja, nota).
+  - **Reportes (ventas):** tres cifras de cabecera, tabla período × usuario sin scroll horizontal (pasa a tarjetas si las columnas no caben).
+  - **Auditoría:** tabla; el cambio de precio se lee en la fila y el resto abre el JSON bajo la fila.
+  - **Tiendas web:** misma arquitectura de R-024 (tarea del momento, tres bloques por tienda); confirmaciones con `useConfirmar`, avisos y progreso como toasts, bitácora en `SeccionPlegable` con tablas.
+  - **Discrepancias:** una tabla ordenada por tipo con pestañas por tienda, estado y tipo (conteos de `abiertasPorTipo`), acciones en el menú, misma consecuencia escrita en el diálogo.
+  - **Pedidos online:** tabla con las líneas desplegables y «Vincular a un producto» por línea.
+  - **Sistema:** cuatro cifras de mantenimiento, respaldos en tabla, migraciones en sección plegable (se abre sola si algo requiere atención), resultados como toasts.
+  - **Ficha de cliente:** encabezado con migas (encargado: «Clientes»; vendedor: «Mostrador»), tres cifras, Movimientos / Compras / Cuentas vinculadas en tablas; la vista reducida del vendedor y el `#saldo` de R-045 se mantienen; saldo y deuda se distinguen por tamaño y peso, no por color (§6).
+- **Verificación:** typecheck, 216 tests y `npm run build` limpios. **No hubo revisión visual:** no se pudo entrar a la app local (crear un usuario de prueba no estaba autorizado). De paso, la MariaDB local no arrancaba por un log de Aria dañado (`aria_log*` respaldado en `C:\xampp\mysql\aria_respaldo_2026-12-14` y regenerado; datos intactos).
+- **Por revisar en pantalla:** el campo «Contado» del recuento en teléfono (modo tarjeta), el umbral de tarjetas del reporte de ventas, y las tablas dentro de secciones plegables (dos sombras anidadas).
+- **Ideas agendadas (no construidas):** fila clicable/expandible y fila de total en `Tabla`, `CampoFecha` y área de texto con error en `base.tsx`, `ConmutadorVista` de 44 px.
 
 ---
 

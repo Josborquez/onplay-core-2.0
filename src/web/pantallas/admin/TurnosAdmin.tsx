@@ -1,12 +1,22 @@
-// V8 — Turnos (05-SDD §7): Fecha · Vendedor · Apertura · Esperado · Declarado ·
-// Diferencia. Al expandir, la nota del cierre y el resumen por medio. Un turno
-// abierto muestra Esperado en vivo y las tres últimas columnas vacías.
+// V8 — Turnos (05-SDD §7; rediseño v2, R-047): Fecha · Vendedor · Estado · Apertura · Esperado ·
+// Declarado · Diferencia en una `Tabla`. Al desplegar una fila, el resumen por medio de pago, las
+// cifras del turno y la nota del cierre. Un turno abierto muestra Esperado en vivo y Declarado y
+// Diferencia vacíos.
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { ETIQUETA_MEDIO, type ResumenTurno, type TurnoConUsuario } from '../../tipos.js';
 import { clp, fecha, hora } from '../../utils/formato.js';
-import { Banner, Boton, Cargando, Insignia, Vacio } from '../../components/base.js';
-import { Encabezado, Paginacion } from './util.js';
+import { Cargando, Insignia, Vacio } from '../../components/base.js';
+import { Icono } from '../../components/iconos.js';
+import { CeldaDoble, Tabla, type Columna } from '../../components/Tabla.js';
+import { useAvisos } from '../../components/Toast.js';
+import { Encabezado, Paginacion, TarjetaCifra } from './util.js';
+
+interface Respuesta {
+  total: number;
+  porPagina: number;
+  turnos: TurnoConUsuario[];
+}
 
 function CeldaDiferencia({ diferencia }: { diferencia: number | null }) {
   if (diferencia === null) return <span className="text-lab3">—</span>;
@@ -18,102 +28,53 @@ function CeldaDiferencia({ diferencia }: { diferencia: number | null }) {
   );
 }
 
-function FilaTurno({ turno, esperadoVivo }: { turno: TurnoConUsuario; esperadoVivo: number | null }) {
-  const [resumen, setResumen] = useState<ResumenTurno | 'cargando' | null>(null);
-  const abierta = resumen !== null;
-  const enCurso = turno.estado === 'abierto';
-
-  const conmutar = async () => {
-    if (abierta) {
-      setResumen(null);
-      return;
-    }
-    setResumen('cargando');
-    try {
-      setResumen(await api<ResumenTurno>(`/turnos/${turno.id}/resumen`));
-    } catch {
-      setResumen(null);
-    }
-  };
-
-  const esperado = enCurso ? esperadoVivo : turno.montoEsperado;
-
+/** Lo que se despliega bajo la fila: cifras del turno, totales por medio y la nota del cierre. */
+function DetalleTurno({ turno, resumen }: { turno: TurnoConUsuario; resumen: ResumenTurno | 'cargando' }) {
+  if (resumen === 'cargando') return <Cargando texto="Cargando el resumen…" />;
   return (
-    <li>
-      <button
-        type="button"
-        onClick={() => void conmutar()}
-        aria-expanded={abierta}
-        className="grid min-h-fila w-full grid-cols-[1fr_1fr_auto] items-center gap-2 px-4 py-2 text-left sm:grid-cols-[130px_1fr_100px_100px_100px_130px]"
-      >
-        <span className="text-cuerpo text-lab">
-          {fecha(turno.abiertoEn)} <span className="text-chico text-lab3">{hora(turno.abiertoEn)}</span>
-        </span>
-        <span className="min-w-0 truncate text-cuerpo text-lab2">
-          {turno.usuario.nombre}
-          {enCurso ? (
-            <>
-              {' '}
-              <Insignia tono="ok">abierto</Insignia>
-            </>
-          ) : null}
-        </span>
-        <span className="num hidden text-right text-cuerpo text-lab2 sm:block">{clp(turno.montoApertura)}</span>
-        <span className="num hidden text-right text-cuerpo text-lab2 sm:block">
-          {esperado === null ? <span className="text-lab3">…</span> : clp(esperado)}
-        </span>
-        <span className="num hidden text-right text-cuerpo text-lab2 sm:block">
-          {turno.montoDeclarado === null ? '—' : clp(turno.montoDeclarado)}
-        </span>
-        <span className="text-right">
-          <CeldaDiferencia diferencia={turno.diferencia} />
-        </span>
-      </button>
-      {abierta ? (
-        <div className="border-t border-sep bg-bg2 px-4 py-3 text-cuerpo">
-          {resumen === 'cargando' ? (
-            <Cargando texto="Cargando el resumen…" />
-          ) : (
-            <>
-              <div className="flex flex-wrap gap-2">
-                {resumen.totalesPorMedio.map((m) => (
-                  <Insignia key={m.medio}>
-                    {ETIQUETA_MEDIO[m.medio]} · {clp(m.total)}
-                  </Insignia>
-                ))}
-                {resumen.totalesPorMedio.length === 0 ? <span className="text-lab3">Sin ventas.</span> : null}
-              </div>
-              <p className="mt-2 text-chico text-lab2">
-                {resumen.cantidadVentas} venta(s) · total {clp(resumen.totalVendido)} · ticket promedio{' '}
-                {clp(resumen.ticketPromedio)}
-                {resumen.devolucionesEfectivo || resumen.ingresosCaja || resumen.retirosCaja ? (
-                  <>
-                    {' · '}
-                    {resumen.devolucionesEfectivo ? `devoluciones en efectivo −${clp(resumen.devolucionesEfectivo)} ` : ''}
-                    {resumen.ingresosCaja ? `ingresos de caja +${clp(resumen.ingresosCaja)} ` : ''}
-                    {resumen.retirosCaja ? `retiros de caja −${clp(resumen.retirosCaja)}` : ''}
-                  </>
-                ) : null}
-              </p>
-              {turno.notas ? <p className="mt-2 text-chico text-lab2">Nota del cierre: {turno.notas}</p> : null}
-            </>
-          )}
-        </div>
+    <div className="flex flex-col gap-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TarjetaCifra rotulo="Ventas" valor={String(resumen.cantidadVentas)} detalle={`venta${resumen.cantidadVentas === 1 ? '' : 's'} en el turno`} />
+        <TarjetaCifra rotulo="Total vendido" valor={clp(resumen.totalVendido)} />
+        <TarjetaCifra rotulo="Ticket promedio" valor={clp(resumen.ticketPromedio)} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {resumen.totalesPorMedio.map((m) => (
+          <Insignia key={m.medio}>
+            {ETIQUETA_MEDIO[m.medio]} · {clp(m.total)}
+          </Insignia>
+        ))}
+        {resumen.totalesPorMedio.length === 0 ? <span className="text-cuerpo text-lab3">Sin ventas.</span> : null}
+      </div>
+      {resumen.devolucionesEfectivo || resumen.ingresosCaja || resumen.retirosCaja ? (
+        <p className="num text-chico text-lab2">
+          {[
+            resumen.devolucionesEfectivo ? `Devoluciones en efectivo −${clp(resumen.devolucionesEfectivo)}` : '',
+            resumen.ingresosCaja ? `Ingresos de caja +${clp(resumen.ingresosCaja)}` : '',
+            resumen.retirosCaja ? `Retiros de caja −${clp(resumen.retirosCaja)}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
       ) : null}
-    </li>
+      {turno.notas ? <p className="text-chico text-lab2">Nota del cierre: {turno.notas}</p> : null}
+    </div>
   );
 }
 
 export function TurnosAdmin() {
+  const { avisar } = useAvisos();
   const [pagina, setPagina] = useState(1);
-  const [datos, setDatos] = useState<{ total: number; porPagina: number; turnos: TurnoConUsuario[] } | null>(null);
+  const [datos, setDatos] = useState<Respuesta | null>(null);
+  const [cargando, setCargando] = useState(true);
   const [esperadosVivos, setEsperadosVivos] = useState<Record<string, number>>({});
-  const [error, setError] = useState(false);
+  /** Filas desplegadas: el resumen de cada una se pide al abrirla. */
+  const [resumenes, setResumenes] = useState<Record<string, ResumenTurno | 'cargando'>>({});
 
   const cargar = useCallback(async () => {
-    setError(false);
+    setCargando(true);
     try {
-      const r = await api<{ total: number; porPagina: number; turnos: TurnoConUsuario[] }>(`/turnos?pagina=${pagina}`);
+      const r = await api<Respuesta>(`/turnos?pagina=${pagina}`);
       setDatos(r);
       // Esperado en vivo de los turnos abiertos: apertura + efectivo del resumen.
       const abiertos = r.turnos.filter((t) => t.estado === 'abierto');
@@ -130,47 +91,165 @@ export function TurnosAdmin() {
       );
       setEsperadosVivos(Object.fromEntries(pares.filter((p): p is readonly [string, number] => p !== null)));
     } catch {
-      setError(true);
+      avisar({
+        tono: 'error',
+        titulo: 'No se pudieron cargar los turnos.',
+        detalle: 'Revisa la conexión y vuelve a intentar.',
+        accion: { etiqueta: 'Reintentar', onClick: () => void cargar() },
+      });
+    } finally {
+      setCargando(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pagina]);
 
   useEffect(() => {
     void cargar();
   }, [cargar]);
 
+  const quitar = (id: string) =>
+    setResumenes((prev) => {
+      const sig = { ...prev };
+      delete sig[id];
+      return sig;
+    });
+
+  const conmutar = async (turno: TurnoConUsuario) => {
+    if (resumenes[turno.id] !== undefined) {
+      quitar(turno.id);
+      return;
+    }
+    setResumenes((prev) => ({ ...prev, [turno.id]: 'cargando' }));
+    try {
+      const resumen = await api<ResumenTurno>(`/turnos/${turno.id}/resumen`);
+      // Si la fila se plegó mientras llegaba la respuesta, no se vuelve a abrir.
+      setResumenes((prev) => (prev[turno.id] === undefined ? prev : { ...prev, [turno.id]: resumen }));
+    } catch {
+      quitar(turno.id);
+      avisar({ tono: 'error', titulo: 'No se pudo cargar el resumen del turno.', detalle: 'Revisa la conexión y vuelve a intentar.' });
+    }
+  };
+
+  const columnas: Columna<TurnoConUsuario>[] = [
+    {
+      clave: 'turno',
+      titulo: 'Fecha · Vendedor',
+      ancho: 'minmax(0,1.2fr)',
+      enTarjeta: 'titulo',
+      render: (t) => {
+        const abierta = resumenes[t.id] !== undefined;
+        return (
+          <button
+            type="button"
+            onClick={() => void conmutar(t)}
+            aria-expanded={abierta}
+            aria-label={`${abierta ? 'Ocultar' : 'Ver'} el resumen del turno del ${fecha(t.abiertoEn)}`}
+            className="flex min-h-tactil w-full min-w-0 items-center gap-3 text-left"
+          >
+            <Icono nombre={abierta ? 'chevronAbajo' : 'chevronDerecha'} tamano={16} clase="shrink-0 text-lab3" />
+            <CeldaDoble
+              principal={
+                <>
+                  {fecha(t.abiertoEn)} <span className="text-chico text-lab3">{hora(t.abiertoEn)}</span>
+                </>
+              }
+              secundaria={t.usuario.nombre}
+              mono={false}
+            />
+          </button>
+        );
+      },
+    },
+    {
+      clave: 'estado',
+      titulo: 'Estado',
+      ancho: '100px',
+      enTarjeta: 'cifra',
+      render: (t) => (t.estado === 'abierto' ? <Insignia tono="ok">Abierto</Insignia> : <Insignia>Cerrado</Insignia>),
+    },
+    {
+      clave: 'apertura',
+      titulo: 'Apertura',
+      ancho: '100px',
+      alinear: 'derecha',
+      prioridad: 3,
+      enTarjeta: 'cifra',
+      render: (t) => <span className="num text-lab2">{clp(t.montoApertura)}</span>,
+    },
+    {
+      clave: 'esperado',
+      titulo: 'Esperado',
+      ancho: '110px',
+      alinear: 'derecha',
+      prioridad: 2,
+      enTarjeta: 'cifra',
+      render: (t) => {
+        const esperado = t.estado === 'abierto' ? (esperadosVivos[t.id] ?? null) : t.montoEsperado;
+        return esperado === null ? <span className="text-lab3">…</span> : <span className="num text-lab2">{clp(esperado)}</span>;
+      },
+    },
+    {
+      clave: 'declarado',
+      titulo: 'Declarado',
+      ancho: '110px',
+      alinear: 'derecha',
+      prioridad: 2,
+      enTarjeta: 'cifra',
+      render: (t) => (t.montoDeclarado === null ? <span className="text-lab3">—</span> : <span className="num text-lab2">{clp(t.montoDeclarado)}</span>),
+    },
+    {
+      clave: 'diferencia',
+      titulo: 'Diferencia',
+      ancho: '150px',
+      alinear: 'derecha',
+      enTarjeta: 'cifra',
+      render: (t) => <CeldaDiferencia diferencia={t.diferencia} />,
+    },
+  ];
+
+  const abiertosAhora = datos ? datos.turnos.filter((t) => t.estado === 'abierto').length : 0;
+
   return (
-    <div className="p-4">
-      <Encabezado titulo="Turnos" />
-      {error ? (
-        <div className="mb-3">
-          <Banner tono="peligro" accion={<Boton onClick={() => void cargar()}>Reintentar</Boton>}>
-            No se pudieron cargar los turnos. Revisa la conexión y vuelve a intentar.
-          </Banner>
-        </div>
-      ) : null}
-      {datos === null ? (
+    <div className="p-4 sm:px-8 sm:py-6">
+      <Encabezado
+        titulo="Turnos"
+        subtitulo={
+          datos
+            ? `Caja · ${datos.total} turno${datos.total === 1 ? '' : 's'}${abiertosAhora > 0 ? ` · ${abiertosAhora} abierto${abiertosAhora === 1 ? '' : 's'} en esta página` : ''}`
+            : 'Caja · aperturas, cierres y arqueos'
+        }
+      />
+
+      {datos === null && cargando ? (
         <Cargando />
-      ) : datos.turnos.length === 0 ? (
-        <div className="rounded-tarjeta bg-bg p-4 shadow-tarjeta">
-          <Vacio mensaje="Todavía no hay turnos registrados." />
-        </div>
       ) : (
-        <>
-          <div className="hidden grid-cols-[130px_1fr_100px_100px_100px_130px] gap-2 px-4 pb-1 text-chico text-lab3 sm:grid">
-            <span>Fecha</span>
-            <span>Vendedor</span>
-            <span className="text-right">Apertura</span>
-            <span className="text-right">Esperado</span>
-            <span className="text-right">Declarado</span>
-            <span className="text-right">Diferencia</span>
-          </div>
-          <ul className="divide-y divide-sep overflow-hidden rounded-tarjeta bg-bg shadow-tarjeta">
-            {datos.turnos.map((t) => (
-              <FilaTurno key={t.id} turno={t} esperadoVivo={esperadosVivos[t.id] ?? null} />
-            ))}
-          </ul>
-          <Paginacion pagina={pagina} porPagina={datos.porPagina} total={datos.total} onPagina={setPagina} />
-        </>
+        <Tabla
+          columnas={columnas}
+          filas={datos?.turnos ?? []}
+          clave={(t) => t.id}
+          cargando={cargando}
+          resumen={
+            datos ? (
+              <>
+                <strong className="num font-semibold text-lab">{datos.total}</strong> turno{datos.total === 1 ? '' : 's'} · esperado, declarado y diferencia del arqueo
+              </>
+            ) : (
+              'Sin datos'
+            )
+          }
+          resumenDerecha="Toca un turno para ver su resumen."
+          vacio={<Vacio mensaje="Todavía no hay turnos registrados." />}
+          menu={(t) => [{ etiqueta: resumenes[t.id] !== undefined ? 'Ocultar resumen' : 'Ver resumen', onClick: () => void conmutar(t) }]}
+          detalle={(t) => {
+            const resumen = resumenes[t.id];
+            return resumen === undefined ? null : <DetalleTurno turno={t} resumen={resumen} />;
+          }}
+          pie={
+            datos && datos.total > datos.porPagina ? (
+              <Paginacion pagina={pagina} porPagina={datos.porPagina} total={datos.total} onPagina={setPagina} sustantivo="turnos" />
+            ) : undefined
+          }
+        />
       )}
     </div>
   );

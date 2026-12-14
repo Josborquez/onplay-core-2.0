@@ -4,6 +4,10 @@
 // de «simular» (cada acción confirma en una frase lo que va a pasar) y lo bloqueado por el candado
 // se muestra gris con una sola explicación. Admin y encargado usan Catálogo y Pedidos; Publicar es
 // solo admin. La bitácora técnica queda plegada al pie. «Sistema» vive en su propia pantalla.
+// Rediseño v2 (R-047): encabezado con el estado del candado, `Boton ajustado`, confirmación con
+// `useConfirmar`, resultados y errores como toasts (la lectura larga del catálogo con toast de
+// progreso), bitácora en `SeccionPlegable` con `Tabla` (detalle desplegable, «Ya lo revisé» en el
+// menú de la fila, paginación al pie). Las peticiones a la API son las mismas de R-024.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ErrorApi, api } from '../../api.js';
@@ -12,19 +16,24 @@ import { useEnLinea } from '../../tema.js';
 import { useEstadoTiendas } from '../../tiendas.js';
 import { rolAlcanza } from '../../tipos.js';
 import { fecha, hora } from '../../utils/formato.js';
-import { Banner, Boton, Cargando, Dialogo, Insignia, Segmentado, Vacio } from '../../components/base.js';
+import { Banner, Boton, Cargando, Insignia, Segmentado, Vacio } from '../../components/base.js';
+import { useConfirmar } from '../../components/Confirmar.js';
+import { Icono } from '../../components/iconos.js';
+import { CeldaDoble, Tabla, type Columna } from '../../components/Tabla.js';
+import { useAvisos } from '../../components/Toast.js';
 import {
   ETIQUETA_CORRIDA,
   NOMBRE_CANAL,
   type CanalSync,
   type Corrida,
+  type EstadoCorrida,
   type ItemPlan,
   type RespuestaCanales,
   type ResumenCompleta,
   type ResumenCorrida,
   type TipoCorrida,
 } from '../../tiposSync.js';
-import { Encabezado, Paginacion } from './util.js';
+import { Encabezado, Paginacion, SeccionPlegable } from './util.js';
 
 interface EstadoSync {
   soloLectura: boolean;
@@ -82,8 +91,20 @@ const MENSAJE_ERROR: Record<string, string> = {
   ROL_INSUFICIENTE: 'Solo el administrador puede hacer eso.',
 };
 
+const ETIQUETA_ESTADO_CORRIDA: Record<EstadoCorrida, string> = {
+  en_curso: 'En curso',
+  terminada: 'Terminada',
+  abortada: 'Abortada',
+};
+
 function esResumen(x: ResumenCorrida | { omitida: string }): x is ResumenCorrida {
   return 'resumen' in x;
+}
+
+/** «ok_parcial» → «Ok parcial»: los estados técnicos se muestran capitalizados (05-SDD v2 §6). */
+function capitalizar(texto: string): string {
+  const t = texto.replace(/_/g, ' ');
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 /** «hace 12 min», «hace 3 h», «el 09-09-2026 a las 14:00», «nunca». */
@@ -106,7 +127,7 @@ function Bloque({ numero, titulo, ayuda, estado, atenuado, children }: { numero:
       </p>
       <p className="mt-1 text-chico text-lab3">{ayuda}</p>
       {estado ? <p className="mt-1 text-chico text-lab2">{estado}</p> : null}
-      {children ? <div className="mt-2 flex flex-wrap gap-2">{children}</div> : null}
+      {children ? <div className="mt-2 flex flex-wrap items-start gap-2">{children}</div> : null}
     </section>
   );
 }
@@ -116,21 +137,21 @@ export function Sync() {
   const esAdmin = !!usuario && rolAlcanza(usuario.rol, 'admin');
   const enLinea = useEnLinea();
   const tiendas = useEstadoTiendas();
+  const { avisar, cerrar } = useAvisos();
+  const confirmar = useConfirmar();
   const [canales, setCanales] = useState<RespuestaCanales | null>(null);
   const [estado, setEstado] = useState<EstadoSync | null>(null);
   const [resumenImport, setResumenImport] = useState<ResumenImportacion | null>(null);
   const [resultado, setResultado] = useState<{ canalId: string; completa?: ResumenCompleta; corrida?: ResumenCorrida } | null>(null);
   const [corriendo, setCorriendo] = useState<string | null>(null);
-  const [progreso, setProgreso] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
-  const [confirmacion, setConfirmacion] = useState<Confirmacion | null>(null);
-  const [confirmando, setConfirmando] = useState(false);
+  const [bitacoraAbierta, setBitacoraAbierta] = useState(false);
   const [bitacora, setBitacora] = useState<'catalogo' | 'corridas'>('catalogo');
   const [corridas, setCorridas] = useState<{ total: number; porPagina: number; corridas: Corrida[] } | null>(null);
   const [logs, setLogs] = useState<{ total: number; porPagina: number; logs: RegistroSync[] } | null>(null);
+  const [cargandoBitacora, setCargandoBitacora] = useState(true);
   const [soloErrores, setSoloErrores] = useState<'si' | null>('si');
   const [pagina, setPagina] = useState(1);
+  const [detalleAbierto, setDetalleAbierto] = useState<string | null>(null);
   const vivo = useRef(true);
   useEffect(() => () => void (vivo.current = false), []);
 
@@ -140,11 +161,13 @@ export function Sync() {
       setCanales(c);
       setEstado(e);
     } catch {
-      setError('No se pudo cargar el estado de las tiendas.');
+      avisar({ tono: 'error', titulo: 'No se pudo cargar el estado de las tiendas.', detalle: 'Revisa la conexión y vuelve a intentar.', accion: { etiqueta: 'Reintentar', onClick: () => void cargarCanales() } });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const cargarBitacora = useCallback(async () => {
+    setCargandoBitacora(true);
     try {
       if (bitacora === 'corridas') {
         setCorridas(await api<{ total: number; porPagina: number; corridas: Corrida[] }>(`/sync/corridas?pagina=${pagina}`));
@@ -157,8 +180,11 @@ export function Sync() {
         setLogs(await api<{ total: number; porPagina: number; logs: RegistroSync[] }>(`/sync/logs?${p}`));
       }
     } catch {
-      setError('No se pudo cargar la bitácora.');
+      avisar({ tono: 'error', titulo: 'No se pudo cargar la bitácora.', accion: { etiqueta: 'Reintentar', onClick: () => void cargarBitacora() } });
+    } finally {
+      setCargandoBitacora(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bitacora, pagina, soloErrores]);
 
   useEffect(() => {
@@ -171,46 +197,45 @@ export function Sync() {
   const mostrarError = (e: unknown, porDefecto: string) => {
     if (e instanceof ErrorApi) {
       const detalle = typeof e.cuerpo.detalle === 'string' ? e.cuerpo.detalle : '';
-      setError(MENSAJE_ERROR[e.codigo] ?? (detalle ? `${e.codigo}: ${detalle}` : porDefecto));
-    } else setError(porDefecto);
+      const conocido = MENSAJE_ERROR[e.codigo] ?? (detalle ? `${e.codigo}: ${detalle}` : null);
+      if (conocido) avisar({ tono: 'error', titulo: 'No se hizo.', detalle: conocido });
+      else avisar({ tono: 'error', titulo: porDefecto });
+    } else avisar({ tono: 'error', titulo: porDefecto });
   };
 
   const limpiar = () => {
-    setError(null);
-    setAviso(null);
     setResultado(null);
     setResumenImport(null);
   };
 
-  const confirmar = async () => {
-    if (!confirmacion || confirmando) return;
-    setConfirmando(true);
-    try {
-      const accion = confirmacion.accion;
-      setConfirmacion(null);
-      await accion();
-    } finally {
-      setConfirmando(false);
-    }
+  /** Toda acción pasa por aquí: una frase dice lo que va a pasar y solo corre si la persona confirma. */
+  const pedir = async (c: Confirmacion) => {
+    if (await confirmar({ titulo: c.titulo, cuerpo: c.texto, accion: c.boton, tono: 'principal' })) await c.accion();
   };
 
   // ---------- 1 · Catálogo ----------
   const traerCatalogo = (canalId: string) =>
-    setConfirmacion({
+    void pedir({
       titulo: `Traer el catálogo de ${NOMBRE_CANAL[canalId] ?? canalId}`,
       texto: 'Lee todos los productos de la tienda y los copia al maestro: crea los nuevos, actualiza precio y stock de la web en los que ya existen y marca como «ya no está en la tienda» lo que desapareció. No escribe nada en la web.',
       boton: 'Traer catálogo',
       accion: async () => {
         setCorriendo(`${canalId}:importar`);
         limpiar();
-        setProgreso(`Leyendo ${NOMBRE_CANAL[canalId] ?? canalId}… puede tardar un minuto.`);
+        const progreso = avisar({ tono: 'progreso', titulo: `Leyendo ${NOMBRE_CANAL[canalId] ?? canalId}…`, detalle: 'Puede tardar un minuto.' });
         try {
           const t = await api<{ tareaId: string }>(`/sync/${canalId}/importar?dryRun=false&segundoPlano=true`, { method: 'POST' });
           for (let i = 0; i < 150 && vivo.current; i++) {
             await new Promise((r) => setTimeout(r, 2000));
             const tarea = await api<Tarea>(`/sync/tareas/${t.tareaId}`);
             if (tarea.estado === 'terminada' && tarea.resultado) {
-              setResumenImport(tarea.resultado);
+              const r = tarea.resultado;
+              setResumenImport(r);
+              avisar({
+                tono: 'ok',
+                titulo: `Catálogo traído de ${NOMBRE_CANAL[r.canalId] ?? r.canalId}.`,
+                detalle: `${r.creados} productos nuevos · ${r.actualizados} actualizados · ${r.omitidos} sin cambios.`,
+              });
               break;
             }
             if (tarea.estado === 'fallida') throw new Error(tarea.error ?? 'falló');
@@ -220,14 +245,14 @@ export function Sync() {
           mostrarError(e, 'La lectura del catálogo falló. Revisa la bitácora al pie y vuelve a intentar.');
           await cargarBitacora();
         } finally {
-          setProgreso(null);
+          cerrar(progreso);
           setCorriendo(null);
         }
       },
     });
 
   const buscarClientes = (canalId: string) =>
-    setConfirmacion({
+    void pedir({
       titulo: `Buscar cuentas de clientes en ${NOMBRE_CANAL[canalId] ?? canalId}`,
       texto: 'Compara las cuentas de la tienda con los clientes del mostrador por correo. Solo propone coincidencias: vincular o crear un cliente sigue siendo una decisión de una persona, en la pantalla Clientes.',
       boton: 'Buscar',
@@ -236,7 +261,12 @@ export function Sync() {
         limpiar();
         try {
           const r = await api<{ totalCanal: number; vinculos: unknown[]; sinCoincidencia: unknown[] }>(`/sync/${canalId}/clientes`, { method: 'POST' });
-          setAviso(`Se revisaron ${r.totalCanal} cuentas de la tienda: ${r.vinculos.length} coinciden por correo con un cliente del mostrador y ${r.sinCoincidencia.length} no. Revísalas en Clientes → «Candidatos de las tiendas web».`);
+          avisar({
+            tono: 'ok',
+            titulo: `Se revisaron ${r.totalCanal} cuentas de la tienda.`,
+            detalle: `${r.vinculos.length} coinciden por correo con un cliente del mostrador y ${r.sinCoincidencia.length} no. Revísalas en Clientes → «Candidatos de las tiendas web».`,
+            duracion: 12000,
+          });
           await cargarBitacora();
         } catch (e) {
           mostrarError(e, 'La búsqueda de cuentas falló.');
@@ -248,7 +278,7 @@ export function Sync() {
 
   // ---------- 2 · Pedidos de la web ----------
   const cambiarInterruptor = (canal: CanalSync, clave: 'ingestaPedidos' | 'pushPrecio' | 'pushStock', valor: boolean, texto: string, titulo: string) =>
-    setConfirmacion({
+    void pedir({
       titulo,
       texto,
       boton: valor ? 'Encender' : 'Apagar',
@@ -257,6 +287,7 @@ export function Sync() {
         try {
           await api(`/canales/${canal.id}`, { method: 'PATCH', body: JSON.stringify({ [clave]: valor }) });
           await cargarCanales();
+          avisar({ tono: 'ok', titulo: valor ? 'Encendido.' : 'Apagado.', detalle: `${NOMBRE_CANAL[canal.id] ?? canal.id}: el ajuste quedó guardado.` });
         } catch (e) {
           mostrarError(e, 'No se pudo cambiar el ajuste.');
         }
@@ -264,24 +295,27 @@ export function Sync() {
     });
 
   const correr = (canalId: string, ruta: 'completa' | 'pedidos' | 'adoptar', titulo: string, texto: string, boton: string) =>
-    setConfirmacion({
+    void pedir({
       titulo,
       texto,
       boton,
       accion: async () => {
         setCorriendo(`${canalId}:${ruta}`);
         limpiar();
+        const progreso = avisar({ tono: 'progreso', titulo: `Trabajando con ${NOMBRE_CANAL[canalId] ?? canalId}…`, detalle: 'Puede tardar hasta un minuto.' });
         try {
           if (ruta === 'completa') {
             setResultado({ canalId, completa: await api<ResumenCompleta>(`/sync/${canalId}/completa?dryRun=false`, { method: 'POST' }) });
           } else {
             setResultado({ canalId, corrida: await api<ResumenCorrida>(`/sync/${canalId}/${ruta}?dryRun=false`, { method: 'POST' }) });
           }
+          avisar({ tono: 'ok', titulo: 'Listo.', detalle: 'El detalle de lo que se hizo quedó bajo las tiendas.' });
           await Promise.all([cargarCanales(), cargarBitacora()]);
         } catch (e) {
           mostrarError(e, 'La acción falló. Revisa la bitácora al pie.');
           await cargarBitacora();
         } finally {
+          cerrar(progreso);
           setCorriendo(null);
         }
       },
@@ -290,9 +324,10 @@ export function Sync() {
   const marcarResuelto = async (id: string) => {
     try {
       await api(`/sync/logs/${id}`, { method: 'PATCH', body: JSON.stringify({ resuelto: true }) });
+      avisar({ tono: 'ok', titulo: 'Aviso marcado como revisado.' });
       await Promise.all([cargarCanales(), cargarBitacora()]);
     } catch {
-      setError('No se pudo marcar el aviso como revisado.');
+      avisar({ tono: 'error', titulo: 'No se pudo marcar el aviso como revisado.' });
     }
   };
 
@@ -314,13 +349,11 @@ export function Sync() {
         <Banner
           tono="alerta"
           accion={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-start justify-end gap-2">
               {sinCatalogo.map((c) => (
-                <div key={c.id} className="w-[220px]">
-                  <Boton variante="principal" cargando={corriendo === `${c.id}:importar`} deshabilitado={ocupado} motivoDeshabilitado={motivo} onClick={() => traerCatalogo(c.id)}>
-                    Traer catálogo de {NOMBRE_CANAL[c.id] ?? c.id}
-                  </Boton>
-                </div>
+                <Boton key={c.id} ajustado variante="principal" cargando={corriendo === `${c.id}:importar`} deshabilitado={ocupado} motivoDeshabilitado={motivo} onClick={() => traerCatalogo(c.id)}>
+                  Traer catálogo de {NOMBRE_CANAL[c.id] ?? c.id}
+                </Boton>
               ))}
             </div>
           }
@@ -339,36 +372,101 @@ export function Sync() {
     }
   }
 
+  // ---------- Bitácora ----------
+  const alternarDetalle = (id: string) => setDetalleAbierto((v) => (v === id ? null : id));
+
+  const columnasCorridas: Columna<Corrida>[] = [
+    {
+      clave: 'corrida',
+      titulo: 'Qué se hizo',
+      ancho: 'minmax(0,1fr)',
+      enTarjeta: 'titulo',
+      render: (k) => (
+        <CeldaDoble
+          mono={false}
+          principal={`${ETIQUETA_CORRIDA[k.tipo as TipoCorrida] ?? k.tipo} · ${NOMBRE_CANAL[k.canalId] ?? k.canalId}`}
+          secundaria={`${fecha(k.iniciadaEn)} ${hora(k.iniciadaEn)} · ${k.usuario?.nombre ?? 'automática'}`}
+        />
+      ),
+    },
+    {
+      clave: 'resultado',
+      titulo: 'Resultado',
+      ancho: 'minmax(0,1.4fr)',
+      enTarjeta: 'cifra',
+      render: (k) => (
+        <span className="num text-chico text-lab2">
+          {k.leidos} leídos · {k.aEscribir} a escribir · {k.escritos} escritos · {k.omitidos} omitidos · {k.detenidos} detenidos · {k.fallidos} fallidos
+          {k.mensaje ? ` · ${k.mensaje}` : ''}
+        </span>
+      ),
+    },
+    {
+      clave: 'estado',
+      titulo: 'Estado',
+      ancho: '200px',
+      enTarjeta: 'cifra',
+      render: (k) => (
+        <span className="inline-flex flex-wrap gap-1">
+          <Insignia tono={k.estado === 'terminada' ? (k.fallidos > 0 ? 'alerta' : 'ok') : k.estado === 'abortada' ? 'peligro' : 'neutro'}>{ETIQUETA_ESTADO_CORRIDA[k.estado] ?? capitalizar(k.estado)}</Insignia>
+          {k.simulacion ? <Insignia>Simulación</Insignia> : <Insignia tono="alerta">Real</Insignia>}
+        </span>
+      ),
+    },
+  ];
+
+  const columnasLogs: Columna<RegistroSync>[] = [
+    {
+      clave: 'registro',
+      titulo: 'Registro',
+      ancho: 'minmax(0,1fr)',
+      enTarjeta: 'titulo',
+      render: (registro) => {
+        const celda = (
+          <CeldaDoble
+            mono={false}
+            principal={`${registro.operacion}${registro.canalId ? ` · ${NOMBRE_CANAL[registro.canalId] ?? registro.canalId}` : ''}`}
+            secundaria={`${fecha(registro.creadoEn)} ${hora(registro.creadoEn)}`}
+          />
+        );
+        if (!registro.detalle) return celda;
+        const abierto = detalleAbierto === registro.id;
+        return (
+          <button type="button" onClick={() => alternarDetalle(registro.id)} aria-expanded={abierto} className="flex min-h-tactil w-full min-w-0 items-center gap-2 text-left">
+            <Icono nombre={abierto ? 'chevronAbajo' : 'chevronDerecha'} tamano={16} clase="shrink-0 text-lab3" />
+            <span className="min-w-0 flex-1">{celda}</span>
+          </button>
+        );
+      },
+    },
+    {
+      clave: 'estado',
+      titulo: 'Estado',
+      ancho: '200px',
+      enTarjeta: 'cifra',
+      render: (registro) => (
+        <span className="inline-flex flex-wrap gap-1">
+          <Insignia tono={registro.resultado === 'error' ? 'peligro' : registro.resultado.startsWith('ok') ? 'ok' : 'neutro'}>{capitalizar(registro.resultado)}</Insignia>
+          {registro.resuelto ? <Insignia>Revisado</Insignia> : null}
+        </span>
+      ),
+    },
+  ];
+
   return (
-    <div className="p-4">
+    <div className="p-4 sm:px-8 sm:py-6">
       <Encabezado
         titulo="Tiendas web"
-        extra={
-          canales ? (
-            canales.soloLectura ? (
-              <Insignia>Solo lectura: el maestro lee las tiendas, nunca escribe en ellas</Insignia>
-            ) : (
-              <Insignia tono="alerta">Escritura habilitada: publicar modifica las tiendas</Insignia>
-            )
-          ) : null
+        insignia={canales ? canales.soloLectura ? <Insignia>Solo lectura</Insignia> : <Insignia tono="alerta">Escritura habilitada</Insignia> : null}
+        subtitulo={
+          canales
+            ? canales.soloLectura
+              ? 'El maestro lee las tiendas, nunca escribe en ellas.'
+              : 'Publicar modifica las tiendas.'
+            : 'Catálogo, pedidos y publicación de onplay.cl y onplaygames.cl'
         }
       />
-      {tarea ? <div className="mb-3">{tarea}</div> : null}
-      {progreso ? (
-        <div className="mb-3">
-          <Banner tono="ok">{progreso}</Banner>
-        </div>
-      ) : null}
-      {error ? (
-        <div className="mb-3">
-          <Banner tono="peligro">{error}</Banner>
-        </div>
-      ) : null}
-      {aviso ? (
-        <div className="mb-3">
-          <Banner tono="ok">{aviso}</Banner>
-        </div>
-      ) : null}
+      {tarea ? <div className="mb-4">{tarea}</div> : null}
 
       {canales === null || estado === null ? (
         <Cargando />
@@ -396,16 +494,12 @@ export function Sync() {
                     ayuda="Lee productos, precios y stock de la tienda y los copia al maestro. No escribe nada en la web. Se repite solo cada 30 minutos; este botón sirve para no esperar."
                     estado={`${info?.productos ?? 0} productos vinculados · última lectura ${hace(info?.ultimoSync)}`}
                   >
-                    <div className="w-[200px]">
-                      <Boton variante="principal" cargando={corriendo === `${canal.id}:importar`} deshabilitado={ocupado || !canal.credenciales} motivoDeshabilitado={motivo} onClick={() => traerCatalogo(canal.id)}>
-                        Traer catálogo ahora
-                      </Boton>
-                    </div>
-                    <div className="w-[220px]">
-                      <Boton cargando={corriendo === `${canal.id}:clientes`} deshabilitado={ocupado || !canal.credenciales} motivoDeshabilitado={motivo} onClick={() => buscarClientes(canal.id)}>
-                        Buscar cuentas de clientes
-                      </Boton>
-                    </div>
+                    <Boton ajustado variante="principal" cargando={corriendo === `${canal.id}:importar`} deshabilitado={ocupado || !canal.credenciales} motivoDeshabilitado={motivo} onClick={() => traerCatalogo(canal.id)}>
+                      Traer catálogo ahora
+                    </Boton>
+                    <Boton ajustado cargando={corriendo === `${canal.id}:clientes`} deshabilitado={ocupado || !canal.credenciales} motivoDeshabilitado={motivo} onClick={() => buscarClientes(canal.id)}>
+                      Buscar cuentas de clientes
+                    </Boton>
                   </Bloque>
 
                   <Bloque
@@ -418,39 +512,37 @@ export function Sync() {
                         : 'Apagado: las ventas online no descuentan stock.'
                     }
                   >
-                    <div className="w-[160px]">
+                    <Boton
+                      ajustado
+                      variante={canal.ingestaPedidos ? 'secundario' : 'principal'}
+                      deshabilitado={ocupado || !canal.credenciales}
+                      motivoDeshabilitado={motivo}
+                      onClick={() =>
+                        cambiarInterruptor(
+                          canal,
+                          'ingestaPedidos',
+                          !canal.ingestaPedidos,
+                          canal.ingestaPedidos
+                            ? 'Las ventas de la web dejarán de descontar stock de la bodega hasta que lo vuelvas a encender.'
+                            : 'Desde ahora, cada 15 minutos se leerán los pedidos pagados en la tienda y se descontará su stock de la bodega. Los pedidos anteriores a este momento no se tocan.',
+                          `${canal.ingestaPedidos ? 'Apagar' : 'Encender'} pedidos de la web en ${NOMBRE_CANAL[canal.id] ?? canal.id}`,
+                        )
+                      }
+                    >
+                      {canal.ingestaPedidos ? 'Apagar' : 'Encender'}
+                    </Boton>
+                    {canal.ingestaPedidos ? (
                       <Boton
-                        variante={canal.ingestaPedidos ? 'secundario' : 'principal'}
-                        deshabilitado={ocupado || !canal.credenciales}
+                        ajustado
+                        cargando={corriendo === `${canal.id}:pedidos`}
+                        deshabilitado={ocupado}
                         motivoDeshabilitado={motivo}
                         onClick={() =>
-                          cambiarInterruptor(
-                            canal,
-                            'ingestaPedidos',
-                            !canal.ingestaPedidos,
-                            canal.ingestaPedidos
-                              ? 'Las ventas de la web dejarán de descontar stock de la bodega hasta que lo vuelvas a encender.'
-                              : 'Desde ahora, cada 15 minutos se leerán los pedidos pagados en la tienda y se descontará su stock de la bodega. Los pedidos anteriores a este momento no se tocan.',
-                            `${canal.ingestaPedidos ? 'Apagar' : 'Encender'} pedidos de la web en ${NOMBRE_CANAL[canal.id] ?? canal.id}`,
-                          )
+                          correr(canal.id, 'pedidos', `Leer los pedidos de ${NOMBRE_CANAL[canal.id] ?? canal.id} ahora`, 'Lee los pedidos pagados desde la última lectura y descuenta su stock de la bodega. Es lo mismo que hace el reloj cada 15 minutos.', 'Leer pedidos')
                         }
                       >
-                        {canal.ingestaPedidos ? 'Apagar' : 'Encender'}
+                        Leer pedidos ahora
                       </Boton>
-                    </div>
-                    {canal.ingestaPedidos ? (
-                      <div className="w-[190px]">
-                        <Boton
-                          cargando={corriendo === `${canal.id}:pedidos`}
-                          deshabilitado={ocupado}
-                          motivoDeshabilitado={motivo}
-                          onClick={() =>
-                            correr(canal.id, 'pedidos', `Leer los pedidos de ${NOMBRE_CANAL[canal.id] ?? canal.id} ahora`, 'Lee los pedidos pagados desde la última lectura y descuenta su stock de la bodega. Es lo mismo que hace el reloj cada 15 minutos.', 'Leer pedidos')
-                          }
-                        >
-                          Leer pedidos ahora
-                        </Boton>
-                      </div>
                     ) : null}
                   </Bloque>
 
@@ -469,59 +561,55 @@ export function Sync() {
                   >
                     {!canales.soloLectura && esAdmin ? (
                       <>
-                        <div className="w-[180px]">
-                          <Boton
-                            deshabilitado={ocupado}
-                            onClick={() =>
-                              cambiarInterruptor(
-                                canal,
-                                'pushPrecio',
-                                !canal.pushPrecio,
-                                canal.pushPrecio ? 'Los cambios de precio del maestro dejarán de publicarse en la tienda.' : 'Cada cambio de precio en el maestro se escribirá en la tienda (nunca sobre productos en oferta). Cada 15 minutos se revisa que la tienda coincida.',
-                                `${canal.pushPrecio ? 'Dejar de publicar' : 'Publicar'} precios en ${NOMBRE_CANAL[canal.id] ?? canal.id}`,
-                              )
-                            }
-                          >
-                            {canal.pushPrecio ? 'Apagar precios' : 'Publicar precios'}
-                          </Boton>
-                        </div>
-                        <div className="w-[180px]">
-                          <Boton
-                            deshabilitado={ocupado}
-                            onClick={() =>
-                              cambiarInterruptor(
-                                canal,
-                                'pushStock',
-                                !canal.pushStock,
-                                canal.pushStock ? 'El stock del maestro dejará de publicarse en la tienda.' : 'El stock del maestro se escribirá en la tienda, solo para productos con control de stock y solo si nadie tocó la tienda desde la última publicación. Antes de encenderlo, toma el stock de la web como punto de partida.',
-                                `${canal.pushStock ? 'Dejar de publicar' : 'Publicar'} stock en ${NOMBRE_CANAL[canal.id] ?? canal.id}`,
-                              )
-                            }
-                          >
-                            {canal.pushStock ? 'Apagar stock' : 'Publicar stock'}
-                          </Boton>
-                        </div>
-                        <div className="w-[260px]">
-                          <Boton
-                            cargando={corriendo === `${canal.id}:adoptar`}
-                            deshabilitado={ocupado}
-                            onClick={() =>
-                              correr(canal.id, 'adoptar', `Tomar el stock de ${NOMBRE_CANAL[canal.id] ?? canal.id} como punto de partida`, 'Para cada producto con control de stock, anota «lo que hay hoy en la tienda es lo publicado». No escribe en la tienda ni cambia el stock del maestro; solo fija desde dónde se comparan las diferencias.', 'Tomar como punto de partida')
-                            }
-                          >
-                            Tomar stock de la web como punto de partida
-                          </Boton>
-                        </div>
-                        <div className="w-[160px]">
-                          <Boton
-                            variante="principal"
-                            cargando={corriendo === `${canal.id}:completa`}
-                            deshabilitado={ocupado}
-                            onClick={() => correr(canal.id, 'completa', `Publicar ahora en ${NOMBRE_CANAL[canal.id] ?? canal.id}`, 'Lee los pedidos, publica los precios y luego el stock, en ese orden, según lo que esté encendido. ESCRIBE en la tienda. Es lo mismo que hace el reloj cada 15 minutos.', 'Publicar ahora')}
-                          >
-                            Publicar ahora
-                          </Boton>
-                        </div>
+                        <Boton
+                          ajustado
+                          deshabilitado={ocupado}
+                          onClick={() =>
+                            cambiarInterruptor(
+                              canal,
+                              'pushPrecio',
+                              !canal.pushPrecio,
+                              canal.pushPrecio ? 'Los cambios de precio del maestro dejarán de publicarse en la tienda.' : 'Cada cambio de precio en el maestro se escribirá en la tienda (nunca sobre productos en oferta). Cada 15 minutos se revisa que la tienda coincida.',
+                              `${canal.pushPrecio ? 'Dejar de publicar' : 'Publicar'} precios en ${NOMBRE_CANAL[canal.id] ?? canal.id}`,
+                            )
+                          }
+                        >
+                          {canal.pushPrecio ? 'Apagar precios' : 'Publicar precios'}
+                        </Boton>
+                        <Boton
+                          ajustado
+                          deshabilitado={ocupado}
+                          onClick={() =>
+                            cambiarInterruptor(
+                              canal,
+                              'pushStock',
+                              !canal.pushStock,
+                              canal.pushStock ? 'El stock del maestro dejará de publicarse en la tienda.' : 'El stock del maestro se escribirá en la tienda, solo para productos con control de stock y solo si nadie tocó la tienda desde la última publicación. Antes de encenderlo, toma el stock de la web como punto de partida.',
+                              `${canal.pushStock ? 'Dejar de publicar' : 'Publicar'} stock en ${NOMBRE_CANAL[canal.id] ?? canal.id}`,
+                            )
+                          }
+                        >
+                          {canal.pushStock ? 'Apagar stock' : 'Publicar stock'}
+                        </Boton>
+                        <Boton
+                          ajustado
+                          cargando={corriendo === `${canal.id}:adoptar`}
+                          deshabilitado={ocupado}
+                          onClick={() =>
+                            correr(canal.id, 'adoptar', `Tomar el stock de ${NOMBRE_CANAL[canal.id] ?? canal.id} como punto de partida`, 'Para cada producto con control de stock, anota «lo que hay hoy en la tienda es lo publicado». No escribe en la tienda ni cambia el stock del maestro; solo fija desde dónde se comparan las diferencias.', 'Tomar como punto de partida')
+                          }
+                        >
+                          Tomar stock de la web como punto de partida
+                        </Boton>
+                        <Boton
+                          ajustado
+                          variante="principal"
+                          cargando={corriendo === `${canal.id}:completa`}
+                          deshabilitado={ocupado}
+                          onClick={() => correr(canal.id, 'completa', `Publicar ahora en ${NOMBRE_CANAL[canal.id] ?? canal.id}`, 'Lee los pedidos, publica los precios y luego el stock, en ese orden, según lo que esté encendido. ESCRIBE en la tienda. Es lo mismo que hace el reloj cada 15 minutos.', 'Publicar ahora')}
+                        >
+                          Publicar ahora
+                        </Boton>
                       </>
                     ) : null}
                   </Bloque>
@@ -544,9 +632,9 @@ export function Sync() {
 
           {resumenImport ? (
             <div className="mb-4 rounded-tarjeta bg-bg p-4 shadow-tarjeta">
-              <div className="mb-2 flex items-center gap-2">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
                 <p className="text-cuerpo font-semibold text-lab">Catálogo traído de {NOMBRE_CANAL[resumenImport.canalId] ?? resumenImport.canalId}</p>
-                <Insignia tono="ok">listo en {(resumenImport.duracionMs / 1000).toFixed(1)} s</Insignia>
+                <Insignia tono="ok">Listo en {(resumenImport.duracionMs / 1000).toFixed(1)} s</Insignia>
               </div>
               <p className="num text-cuerpo text-lab2">
                 {resumenImport.creados} productos nuevos · {resumenImport.actualizados} actualizados · {resumenImport.omitidos} sin cambios · {resumenImport.despublicados ?? 0} ya no están en la tienda · {resumenImport.duplicadosMarcados} posibles duplicados
@@ -561,13 +649,16 @@ export function Sync() {
           {resultado?.completa ? <ResultadoCompleta r={resultado.completa} /> : null}
           {resultado?.corrida ? <TarjetaCorrida r={resultado.corrida} /> : null}
 
-          <details className="mt-2 rounded-tarjeta bg-bg p-4 shadow-tarjeta">
-            <summary className="cursor-pointer text-cuerpo text-lab">
-              Bitácora {estado.erroresAbiertos > 0 ? <Insignia tono="peligro">{estado.erroresAbiertos} aviso{estado.erroresAbiertos > 1 ? 's' : ''} por revisar</Insignia> : <Insignia tono="ok">sin avisos</Insignia>}
-              <span className="ml-2 text-chico text-lab3">registro técnico de cada lectura y publicación</span>
-            </summary>
-            <div className="mb-2 mt-3 flex flex-wrap items-center justify-between gap-3">
+          <SeccionPlegable
+            titulo="Bitácora"
+            resumen="registro técnico de cada lectura y publicación"
+            accion={estado.erroresAbiertos > 0 ? <Insignia tono="peligro">{estado.erroresAbiertos} aviso{estado.erroresAbiertos > 1 ? 's' : ''} por revisar</Insignia> : <Insignia tono="ok">Sin avisos</Insignia>}
+            abierta={bitacoraAbierta}
+            onToggle={() => setBitacoraAbierta((v) => !v)}
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <Segmentado<'catalogo' | 'corridas'>
+                fijo
                 opciones={[
                   { valor: 'catalogo', etiqueta: 'Catálogo' },
                   { valor: 'corridas', etiqueta: 'Pedidos y publicación' },
@@ -576,105 +667,57 @@ export function Sync() {
                 onChange={(v) => {
                   setBitacora(v ?? 'catalogo');
                   setPagina(1);
+                  setDetalleAbierto(null);
                 }}
               />
               {bitacora === 'catalogo' ? (
-                <Segmentado
-                  opciones={[{ valor: 'si', etiqueta: 'Solo avisos por revisar' }]}
-                  valor={soloErrores}
+                <Segmentado<'si' | 'todo'>
+                  fijo
+                  opciones={[
+                    { valor: 'si', etiqueta: 'Solo avisos por revisar', conteo: estado.erroresAbiertos },
+                    { valor: 'todo', etiqueta: 'Todo' },
+                  ]}
+                  valor={soloErrores ? 'si' : 'todo'}
                   onChange={(v) => {
-                    setSoloErrores(v);
+                    setSoloErrores(v === 'todo' ? null : 'si');
                     setPagina(1);
+                    setDetalleAbierto(null);
                   }}
                 />
               ) : null}
             </div>
 
             {bitacora === 'corridas' ? (
-              corridas === null ? (
-                <Cargando />
-              ) : corridas.corridas.length === 0 ? (
-                <Vacio mensaje="Todavía no se han leído pedidos ni publicado nada." />
-              ) : (
-                <>
-                  <ul className="divide-y divide-sep rounded-campo border border-sep">
-                    {corridas.corridas.map((k) => (
-                      <li key={k.id} className="px-3 py-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Insignia tono={k.estado === 'terminada' ? (k.fallidos > 0 ? 'alerta' : 'ok') : k.estado === 'abortada' ? 'peligro' : 'neutro'}>{k.estado}</Insignia>
-                          <span className="text-cuerpo text-lab">{ETIQUETA_CORRIDA[k.tipo as TipoCorrida] ?? k.tipo}</span>
-                          <span className="font-mono text-chico text-lab3">{NOMBRE_CANAL[k.canalId] ?? k.canalId}</span>
-                          {k.simulacion ? <Insignia>simulación</Insignia> : <Insignia tono="alerta">real</Insignia>}
-                          <span className="text-chico text-lab3">
-                            {fecha(k.iniciadaEn)} {hora(k.iniciadaEn)} · {k.usuario?.nombre ?? 'automática'}
-                          </span>
-                        </div>
-                        <p className="num mt-1 text-chico text-lab2">
-                          {k.leidos} leídos · {k.aEscribir} a escribir · {k.escritos} escritos · {k.omitidos} omitidos · {k.detenidos} detenidos · {k.fallidos} fallidos
-                          {k.mensaje ? ` · ${k.mensaje}` : ''}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                  <Paginacion pagina={pagina} porPagina={corridas.porPagina} total={corridas.total} onPagina={setPagina} />
-                </>
-              )
-            ) : logs === null ? (
-              <Cargando />
-            ) : logs.logs.length === 0 ? (
-              <Vacio mensaje={soloErrores ? 'No hay avisos por revisar. Ese es el estado esperado.' : 'La bitácora está vacía.'} />
+              <Tabla
+                columnas={columnasCorridas}
+                filas={corridas?.corridas ?? []}
+                clave={(k) => k.id}
+                cargando={cargandoBitacora}
+                resumen={corridas ? `${corridas.total} registro${corridas.total === 1 ? '' : 's'} de pedidos y publicación` : 'Cargando…'}
+                vacio={<Vacio mensaje="Todavía no se han leído pedidos ni publicado nada." />}
+                pie={corridas && corridas.total > corridas.porPagina ? <Paginacion pagina={pagina} porPagina={corridas.porPagina} total={corridas.total} onPagina={setPagina} sustantivo="registros" /> : undefined}
+              />
             ) : (
-              <>
-                <ul className="divide-y divide-sep rounded-campo border border-sep">
-                  {logs.logs.map((registro) => (
-                    <li key={registro.id} className="flex items-start gap-3 px-3 py-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Insignia tono={registro.resultado === 'error' ? 'peligro' : registro.resultado.startsWith('ok') ? 'ok' : 'neutro'}>{registro.resultado}</Insignia>
-                          <span className="text-chico text-lab2">{registro.operacion}</span>
-                          {registro.canalId ? <span className="font-mono text-chico text-lab3">{NOMBRE_CANAL[registro.canalId] ?? registro.canalId}</span> : null}
-                          <span className="text-chico text-lab3">
-                            {fecha(registro.creadoEn)} {hora(registro.creadoEn)}
-                          </span>
-                          {registro.resuelto ? <Insignia>revisado</Insignia> : null}
-                        </div>
-                        {registro.detalle ? (
-                          <details className="mt-1">
-                            <summary className="cursor-pointer text-chico text-lab3">Detalle</summary>
-                            <pre className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono text-chico text-lab2">{registro.detalle}</pre>
-                          </details>
-                        ) : null}
-                      </div>
-                      {registro.resultado === 'error' && !registro.resuelto ? (
-                        <div className="w-[150px] shrink-0">
-                          <Boton onClick={() => void marcarResuelto(registro.id)}>Ya lo revisé</Boton>
-                        </div>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-                <Paginacion pagina={pagina} porPagina={logs.porPagina} total={logs.total} onPagina={setPagina} />
-              </>
+              <Tabla
+                columnas={columnasLogs}
+                filas={logs?.logs ?? []}
+                clave={(registro) => registro.id}
+                cargando={cargandoBitacora}
+                resumen={logs ? `${logs.total} registro${logs.total === 1 ? '' : 's'}${soloErrores ? ' por revisar' : ' de lectura del catálogo'}` : 'Cargando…'}
+                vacio={<Vacio mensaje={soloErrores ? 'No hay avisos por revisar. Ese es el estado esperado.' : 'La bitácora está vacía.'} />}
+                menu={(registro) => [
+                  ...(registro.detalle ? [{ etiqueta: detalleAbierto === registro.id ? 'Ocultar detalle' : 'Ver detalle', onClick: () => alternarDetalle(registro.id) }] : []),
+                  ...(registro.resultado === 'error' && !registro.resuelto ? [{ etiqueta: 'Ya lo revisé', onClick: () => void marcarResuelto(registro.id) }] : []),
+                ]}
+                detalle={(registro) =>
+                  detalleAbierto === registro.id && registro.detalle ? <pre className="whitespace-pre-wrap break-words font-mono text-chico text-lab2">{registro.detalle}</pre> : null
+                }
+                pie={logs && logs.total > logs.porPagina ? <Paginacion pagina={pagina} porPagina={logs.porPagina} total={logs.total} onPagina={setPagina} sustantivo="registros" /> : undefined}
+              />
             )}
-          </details>
+          </SeccionPlegable>
         </>
       )}
-
-      <Dialogo abierto={confirmacion !== null} titulo={confirmacion?.titulo ?? ''} onCerrar={() => setConfirmacion(null)}>
-        <p className="text-cuerpo text-lab2">{confirmacion?.texto}</p>
-        <div className="mt-4 flex justify-end gap-2">
-          <div className="w-[120px]">
-            <Boton variante="secundario" onClick={() => setConfirmacion(null)}>
-              Cancelar
-            </Boton>
-          </div>
-          <div className="w-[220px]">
-            <Boton variante="principal" cargando={confirmando} onClick={() => void confirmar()}>
-              {confirmacion?.boton ?? 'Confirmar'}
-            </Boton>
-          </div>
-        </div>
-      </Dialogo>
     </div>
   );
 }
@@ -682,9 +725,9 @@ export function Sync() {
 function ResultadoCompleta({ r }: { r: ResumenCompleta }) {
   return (
     <div className="mb-4 rounded-tarjeta bg-bg p-4 shadow-tarjeta">
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <p className="text-cuerpo font-semibold text-lab">Publicación en {NOMBRE_CANAL[r.canalId] ?? r.canalId}</p>
-        {r.simulacion ? <Insignia>simulación: no se escribió nada</Insignia> : <Insignia tono="alerta">real</Insignia>}
+        {r.simulacion ? <Insignia>Simulación: no se escribió nada</Insignia> : <Insignia tono="alerta">Real</Insignia>}
       </div>
       {(['pedidos', 'precios', 'stock'] as const).map((k) => {
         const x = r[k];
@@ -705,11 +748,11 @@ function ResultadoCompleta({ r }: { r: ResumenCompleta }) {
 function TarjetaCorrida({ r }: { r: ResumenCorrida }) {
   return (
     <div className="mb-4 rounded-tarjeta bg-bg p-4 shadow-tarjeta">
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <p className="text-cuerpo font-semibold text-lab">
           {ETIQUETA_CORRIDA[r.tipo as TipoCorrida] ?? r.tipo} · {NOMBRE_CANAL[r.canalId] ?? r.canalId}
         </p>
-        {r.simulacion ? <Insignia>simulación: no se escribió nada</Insignia> : <Insignia tono="ok">hecho</Insignia>}
+        {r.simulacion ? <Insignia>Simulación: no se escribió nada</Insignia> : <Insignia tono="ok">Hecho</Insignia>}
       </div>
       <Plan r={r} />
     </div>
@@ -737,8 +780,8 @@ function Plan({ r }: { r: ResumenCorrida }) {
       {lista.length > 0 ? (
         <ul className="mt-2 max-h-[280px] overflow-y-auto rounded-campo border border-sep text-chico">
           {lista.map((p, i) => (
-            <li key={`${p.sku ?? p.numero}-${i}`} className="flex flex-wrap gap-x-2 border-b border-sep px-2 py-1 last:border-b-0">
-              <Insignia tono={p.accion === 'escribir' || p.accion === 'ingerir' ? 'ok' : p.accion === 'detener' || p.accion === 'fallar' ? 'peligro' : p.accion === 'revisar' ? 'alerta' : 'neutro'}>{p.accion}</Insignia>
+            <li key={`${p.sku ?? p.numero}-${i}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-sep px-3 py-2 last:border-b-0">
+              <Insignia tono={p.accion === 'escribir' || p.accion === 'ingerir' ? 'ok' : p.accion === 'detener' || p.accion === 'fallar' ? 'peligro' : p.accion === 'revisar' ? 'alerta' : 'neutro'}>{capitalizar(p.accion)}</Insignia>
               <span className="font-mono text-lab">{p.sku ?? `#${p.numero}`}</span>
               <span className="text-lab2">
                 {p.motivo ?? ''}
@@ -750,9 +793,11 @@ function Plan({ r }: { r: ResumenCorrida }) {
         </ul>
       ) : null}
       {r.plan.length > lista.length ? (
-        <button type="button" className="mt-1 text-chico text-ac underline" onClick={() => setVerTodo(true)}>
-          Ver los {r.plan.length} ítems
-        </button>
+        <div className="mt-2">
+          <Boton ajustado onClick={() => setVerTodo(true)}>
+            Ver los {r.plan.length} ítems
+          </Boton>
+        </div>
       ) : null}
     </>
   );
