@@ -13,6 +13,7 @@ import { useEnLinea } from '../../tema.js';
 import { ETIQUETA_TIPO, type ProductoAdmin, type TipoProducto } from '../../tipos.js';
 import { clp, fecha } from '../../utils/formato.js';
 import { Boton, CampoMonto, Cargando, Dialogo, Insignia, PieDialogo, Segmentado, Vacio, type Vista } from '../../components/base.js';
+import { DialogoEditarStock } from '../../components/DialogoEditarStock.js';
 import { Icono } from '../../components/iconos.js';
 import { CeldaDoble, Tabla, type Columna } from '../../components/Tabla.js';
 import { useAvisos } from '../../components/Toast.js';
@@ -298,10 +299,12 @@ function FichaProducto({
   producto,
   categoriaNombre,
   onCambiarPrecio,
+  onEditarStock,
 }: {
   producto: ProductoAdmin;
   categoriaNombre: (id: string | null) => string;
   onCambiarPrecio: (p: ProductoAdmin) => void;
+  onEditarStock: (p: ProductoAdmin) => void;
 }) {
   const [detalle, setDetalle] = useState<DetalleProducto | null>(null);
   const [fallo, setFallo] = useState(false);
@@ -324,7 +327,18 @@ function FichaProducto({
   }, [productoId]);
 
   // El precio manda desde la lista: tras un cambio se ve el nuevo sin volver a pedir la ficha.
-  const p: ProductoAdmin = detalle ? { ...detalle, precioVenta: producto.precioVenta } : producto;
+  // Lo mismo el stock (R-050): tras editarlo, la lista recargada trae la cantidad nueva.
+  const p: ProductoAdmin = detalle
+    ? {
+        ...detalle,
+        precioVenta: producto.precioVenta,
+        controlaStock: producto.controlaStock,
+        stockTotal: producto.stockTotal,
+        stockVenta: producto.stockVenta,
+        stockCanalMin: producto.stockCanalMin,
+        estadoStock: producto.estadoStock,
+      }
+    : producto;
   const atributos = Object.entries(detalle?.atributos ?? {});
 
   return (
@@ -352,9 +366,16 @@ function FichaProducto({
           {p.juego ? <Dato etiqueta="Juego">{p.juego}</Dato> : null}
           <Dato etiqueta="Categoría">{detalle?.categoria?.nombre ?? categoriaNombre(p.categoriaId)}</Dato>
           <Dato etiqueta="Stock">
-            <TextoStock p={p} />
+            <span className="flex flex-wrap items-center gap-3">
+              <TextoStock p={p} />
+              {p.tipo !== 'servicio' ? (
+                <Boton ajustado onClick={() => onEditarStock(p)}>
+                  Editar stock
+                </Boton>
+              ) : null}
+            </span>
           </Dato>
-          <DesgloseStock productoId={p.id} controlaStock={p.controlaStock} />
+          <DesgloseStock key={`${p.id}-${p.stockTotal}-${p.controlaStock}`} productoId={p.id} controlaStock={p.controlaStock} />
           {p.codigoBarras ? (
             <Dato etiqueta="Código de barras">
               <span className="font-mono">{p.codigoBarras}</span>
@@ -419,6 +440,7 @@ export function Productos() {
   const [vista, setVista] = useState<Vista>(vistaGuardada);
   const [abierto, setAbierto] = useState<ProductoAdmin | null>(null);
   const [editando, setEditando] = useState<ProductoAdmin | null>(null);
+  const [editandoStock, setEditandoStock] = useState<ProductoAdmin | null>(null);
   const [precioNuevo, setPrecioNuevo] = useState<number | ''>('');
   const [errorPrecio, setErrorPrecio] = useState<{ campo?: string; pie?: string }>({});
   const [guardando, setGuardando] = useState(false);
@@ -709,10 +731,11 @@ export function Productos() {
           menu={(p) => [
             { etiqueta: abierto?.id === p.id ? 'Ocultar ficha' : 'Ver ficha', onClick: () => alternarFicha(p) },
             { etiqueta: 'Cambiar el precio', onClick: () => abrirCambioPrecio(p) },
+            ...(p.tipo !== 'servicio' ? [{ etiqueta: 'Editar stock', onClick: () => setEditandoStock(p) }] : []),
           ]}
           detalle={(p) =>
             vista === 'lista' && abierto?.id === p.id ? (
-              <FichaProducto producto={p} categoriaNombre={categoriaNombre} onCambiarPrecio={abrirCambioPrecio} />
+              <FichaProducto producto={p} categoriaNombre={categoriaNombre} onCambiarPrecio={abrirCambioPrecio} onEditarStock={setEditandoStock} />
             ) : null
           }
           pie={pie}
@@ -737,8 +760,18 @@ export function Productos() {
       )}
 
       <Dialogo abierto={vista === 'grilla' && abierto !== null} titulo="Ficha del producto" onCerrar={() => setAbierto(null)} ancho={720}>
-        {abierto ? <FichaProducto producto={abierto} categoriaNombre={categoriaNombre} onCambiarPrecio={abrirCambioPrecio} /> : null}
+        {abierto ? <FichaProducto producto={abierto} categoriaNombre={categoriaNombre} onCambiarPrecio={abrirCambioPrecio} onEditarStock={setEditandoStock} /> : null}
       </Dialogo>
+
+      <DialogoEditarStock
+        abierto={editandoStock !== null}
+        producto={editandoStock}
+        onCerrar={() => setEditandoStock(null)}
+        onHecho={(detalle) => {
+          avisar({ tono: 'ok', titulo: 'Stock actualizado.', detalle });
+          void cargar();
+        }}
+      />
 
       <Dialogo
         abierto={editando !== null}

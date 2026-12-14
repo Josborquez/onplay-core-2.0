@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { prisma } from '../db.js';
 import { idsSubarbol } from '../categorias.js';
 import { ErrorStock, bloquearStock, registrarMovimiento, resumenStock, stockPorUbicacion } from '../stock/libro.js';
-import { avisoWeb, firmarCantidadManual, type EstadoStock, type MotivoStock } from '@onplay/dominio';
+import { avisoWeb, cerrarRecuento, firmarCantidadManual, type EstadoStock, type MotivoStock } from '@onplay/dominio';
 import { cargaInicialWeb } from '../stock/cargaInicialWeb.js';
 import { randomUUID } from 'node:crypto';
 
@@ -307,6 +307,75 @@ export default async function rutasStock(app: FastifyInstance) {
         encendido = true;
       }
       return { ...r, encendido };
+    });
+    return reply.code(201).send({ ...resultado, ubicacion: ubicacion.codigo, producto: producto.nombre });
+  });
+
+  // ---------- R-050: editar el stock = fijar la cantidad de un producto en una ubicación ----------
+  // La persona escribe cuánto HAY; el servidor calcula la diferencia contra el stock vigente (con el
+  // candado tomado) y la registra como movimiento: `ajuste` si ya controlaba, `recuento_inicial` si
+  // no (y enciende el control, como un recuento de una línea — misma regla `cerrarRecuento`).
+  // Nunca sobrescribe el resumen (P5). Nota obligatoria (M3).
+  interface CuerpoFijar {
+    productoId?: unknown;
+    ubicacionId?: unknown;
+    cantidad?: unknown;
+    nota?: unknown;
+  }
+
+  app.post<{ Body: CuerpoFijar }>('/stock/fijar', encargado, async (req, reply) => {
+    const b = req.body ?? {};
+    if (typeof b.productoId !== 'string' || typeof b.ubicacionId !== 'string') {
+      return reply.code(422).send({ error: 'CUERPO_INVALIDO', detalle: 'productoId y ubicacionId: string' });
+    }
+    if (!Number.isInteger(b.cantidad) || (b.cantidad as number) < 0) {
+      return reply.code(422).send({ error: 'CANTIDAD_INVALIDA', detalle: 'entero ≥ 0' });
+    }
+    const cantidad = b.cantidad as number;
+    const nota = typeof b.nota === 'string' ? b.nota.trim() : '';
+    if (!nota) return reply.code(422).send({ error: 'NOTA_REQUERIDA', detalle: 'Editar el stock exige una nota.' });
+    const [producto, ubicacion] = await Promise.all([
+      prisma.producto.findUnique({ where: { id: b.productoId }, select: { id: true, nombre: true, tipo: true } }),
+      prisma.ubicacion.findUnique({ where: { id: b.ubicacionId } }),
+    ]);
+    if (!producto) return reply.code(422).send({ error: 'PRODUCTO_NO_ENCONTRADO' });
+    if (producto.tipo === 'servicio') return reply.code(422).send({ error: 'PRODUCTO_SIN_STOCK', detalle: 'Un servicio no tiene stock' });
+    if (!ubicacion || !ubicacion.activa) return reply.code(422).send({ error: 'UBICACION_NO_ENCONTRADA' });
+
+    const resultado = await prisma.$transaction(async (tx) => {
+      const vigente = await bloquearStock(tx, producto.id, ubicacion.id);
+      // Con el candado tomado: `controlaStock` pudo cambiar desde la lectura de arriba.
+      const actual = await tx.producto.findUniqueOrThrow({ where: { id: producto.id }, select: { controlaStock: true } });
+      const cierre = cerrarRecuento([{ productoId: producto.id, cantidadContada: cantidad, stockActual: vigente, controlaStock: actual.controlaStock }]);
+      let movimientoId: string | null = null;
+      for (const m of cierre.movimientos) {
+        const r = await registrarMovimiento(tx, {
+          productoId: producto.id,
+          ubicacionId: ubicacion.id,
+          cantidad: m.cantidad,
+          motivo: m.motivo,
+          referenciaTipo: null,
+          referenciaId: null,
+          nota,
+          usuarioId: req.user.sub,
+        });
+        movimientoId = r.movimientoId;
+      }
+      const encendido = cierre.encender.length > 0;
+      if (encendido) {
+        await tx.producto.update({ where: { id: producto.id }, data: { controlaStock: true } });
+        await tx.auditoria.create({
+          data: {
+            usuarioId: req.user.sub,
+            entidad: 'producto',
+            entidadId: producto.id,
+            accion: 'ajustar_stock',
+            valorAnterior: { controlaStock: false },
+            valorNuevo: { controlaStock: true, motivo: 'stock editado a mano', cantidad, ubicacion: ubicacion.codigo, nota, movimientoId },
+          },
+        });
+      }
+      return { cantidadAnterior: vigente, cantidadNueva: cantidad, diferencia: cantidad - vigente, encendido, movimientoId };
     });
     return reply.code(201).send({ ...resultado, ubicacion: ubicacion.codigo, producto: producto.nombre });
   });

@@ -65,6 +65,7 @@
 | R-047 | 2026-12-14 | Backoffice: pantallas con el patrón v1.1 | Catorce pantallas seguían sin el rediseño v2 de R-029 (tablas con scroll, hileras de botones chicos, avisos arriba de la página) | En staging desde 2026-12-14; pendiente la revisión visual del dueño |
 | R-048 | 2026-12-14 | Stock: casi todo el catálogo dice «No controla» | El dueño pide tomar como stock inicial la cantidad que ya está cargada en onplaygames.cl y onplay.cl | En staging desde 2026-12-14; pendiente probar la simulación y la carga en pantalla |
 | R-049 | 2026-12-14 | Tiendas web: traer el catálogo no cambiaba el stock | El dueño pide que al traer el catálogo se actualice el stock de los productos | En staging desde 2026-12-14; pendiente una lectura real del catálogo |
+| R-050 | 2026-12-14 | Productos y Stock: no hay cómo escribir «hay N» | El dueño pide que se pueda editar el stock de un producto; hoy solo se puede sumar o restar desde Stock, y solo si ya controla | Hecho en local; pendiente probar en pantalla y staging |
 
 ---
 
@@ -568,7 +569,17 @@
 - **Regla nueva (también vale para el botón de R-048):** un producto que hoy no controla stock pero **tiene movimientos en el libro** (lo controló y alguien lo apagó a mano) no se vuelve a encender solo; se informa como `con_historia`.
 - **Qué se construyó:** la lógica de R-048 pasó a `src/api/stock/cargaInicialWeb.ts` (`cargaInicialWeb` para el botón y `cargarStockTrasLectura(canalId)` para las lecturas; nunca hace fallar la importación, usa el usuario `sistema@onplay.cl` y deja `origen: 'lectura del catálogo'` en la Auditoria); `ResumenImportacion`/`ResumenIncremental` ganan `stockCargado {productos, unidades, fallidos}` (queda en el `SyncLog`); la pantalla Tiendas web lo muestra en el aviso y en la tarjeta del resultado; interruptor `STOCK_CARGA_AL_LEER` (default `true`; `false` lo apaga y deja solo el botón).
 - **Ojo al desplegar:** donde el cron está encendido (producción), el primer incremental tras el despliegue encenderá el control de todos los productos con cantidad en la tienda, sin que nadie apriete nada; desde ahí el mesón no podrá vender más unidades que las cargadas (R-014). Las lecturas siguientes solo agregan productos nuevos. Staging tiene `SYNC_HABILITADO=false`: ahí solo ocurre al traer el catálogo a mano.
-- **Verificación:** 231 tests (11 de la regla), typecheck y build; el servicio en simulación contra la base local da 288 productos y 779 unidades de onplaygames.cl (167 en cero, 1 ya controla, 1 con historia, 0 conflictos). **No se probó** una lectura real del catálogo ni la carga aplicada.
+- **Verificación:** 231 tests (11 de la regla), typecheck y build; el servicio en simulación contra la base local da 288 productos y 779 unidades de onplaygames.cl (167 en cero, 1 ya controla, 1 con historia, 0 conflictos). La carga aplicada se probó después contra la base local (`cargarStockTrasLectura('onplaygames_cl')`): 288 productos y 779 unidades, 288 auditorías, `StockActual` = suma del libro sin descuadres, y la segunda corrida no carga nada. **No se probó** una lectura real del catálogo de punta a punta.
+
+---
+
+### R-050 · Editar el stock de un producto
+
+- **Fecha:** 2026-12-14. **Estado:** Hecho en local; **pendiente** probarlo en pantalla y staging. **Origen:** el dueño: «se pueda editar el stock de un producto».
+- **Qué pasaba:** la única edición manual era V21 desde Stock (Ajuste con «sumar/restar N», Merma, Ingreso, Traslado): había que calcular la diferencia a mano, el ajuste exigía que el producto ya controlara stock, y desde Productos no había ninguna acción de stock.
+- **Decisión:** «Editar stock» = la persona escribe **cuánto hay** en una ubicación y el sistema registra la diferencia. Sigue siendo un libro de movimientos (P5): `ajuste` si el producto ya controlaba; `recuento_inicial` y control encendido si no (un recuento de una línea, misma regla `cerrarRecuento`). Nota obligatoria (M3). Encargado o admin. Si la cantidad escrita es igual a la vigente no se registra nada.
+- **Qué se construyó:** `POST /stock/fijar {productoId, ubicacionId, cantidad ≥ 0, nota}` en `rutas/stock.ts` (calcula la diferencia con el candado de `StockActual` tomado; Auditoria `ajustar_stock` al encender; servicios → 422 `PRODUCTO_SIN_STOCK`); `components/DialogoEditarStock.tsx` (ubicación, cantidad actual, nueva cantidad, nota, vista previa «pasará de X a Y»; avisa cuando va a encender el control); acción «Editar stock» en el menú de la fila y en la ficha de Productos, y como primera acción del menú de Stock (reemplaza «Ajustar cantidad»; Merma, Ingresar y Trasladar siguen iguales, y los productos sin control ganan «Editar stock» junto a «Ingresar y encender control»).
+- **Verificación:** typecheck, tests y build. **No se probó** por HTTP ni en pantalla.
 
 ---
 

@@ -9,6 +9,7 @@ import { api, descargar } from '../../api.js';
 import { categorias } from '../../catalogo.js';
 import { Boton, Insignia, Segmentado, Vacio } from '../../components/base.js';
 import { DialogoCargaWeb } from '../../components/DialogoCargaWeb.js';
+import { DialogoEditarStock } from '../../components/DialogoEditarStock.js';
 import { DialogoMovimientoStock, type MotivoManual } from '../../components/DialogoMovimientoStock.js';
 import { MenuAcciones } from '../../components/MenuAcciones.js';
 import { CeldaDoble, Tabla, type Columna } from '../../components/Tabla.js';
@@ -71,6 +72,7 @@ export function Stock() {
   const { usuario } = useSesion();
   const esAdmin = usuario ? rolAlcanza(usuario.rol, 'admin') : false;
   const [cargaWeb, setCargaWeb] = useState(false);
+  const [editando, setEditando] = useState<FilaStock | null>(null);
   const [q, setQ] = useState('');
   const [ubicacionId, setUbicacionId] = useState('');
   const [estado, setEstado] = useState<FiltroEstado>('todos');
@@ -252,13 +254,16 @@ export function Stock() {
         menu={(p) =>
           p.controlaStock
             ? [
-                { etiqueta: 'Ajustar cantidad', onClick: () => abrir(p, 'ajuste') },
+                { etiqueta: 'Editar stock', onClick: () => setEditando(p) },
                 { etiqueta: 'Registrar merma', onClick: () => abrir(p, 'merma') },
                 { etiqueta: 'Ingresar', onClick: () => abrir(p, 'compra') },
                 { etiqueta: 'Trasladar', onClick: () => abrir(p, 'traslado') },
                 { etiqueta: 'Ver kardex', onClick: () => navegar(`/admin/productos?q=${encodeURIComponent(p.sku)}`), separadorAntes: true },
               ]
-            : [{ etiqueta: 'Ingresar y encender control', onClick: () => abrir(p, 'compra') }]
+            : [
+                { etiqueta: 'Editar stock', onClick: () => setEditando(p) },
+                { etiqueta: 'Ingresar y encender control', onClick: () => abrir(p, 'compra') },
+              ]
         }
         pie={datos && datos.total > datos.porPagina ? <Paginacion pagina={datos.pagina} porPagina={datos.porPagina} total={datos.total} onPagina={setPagina} sustantivo="productos" /> : undefined}
       />
@@ -269,6 +274,18 @@ export function Stock() {
         onCerrar={() => setCargaWeb(false)}
         onHecho={(detalle, fallidos) => {
           avisar({ tono: fallidos > 0 ? 'error' : 'ok', titulo: fallidos > 0 ? 'Stock cargado, con productos fuera.' : 'Stock inicial cargado.', detalle });
+          cargar();
+          cargarConteos();
+        }}
+      />
+
+      <DialogoEditarStock
+        abierto={editando !== null}
+        producto={editando}
+        ubicacionInicialId={ubicacionId || null}
+        onCerrar={() => setEditando(null)}
+        onHecho={(detalle) => {
+          avisar({ tono: 'ok', titulo: 'Stock actualizado.', detalle });
           cargar();
           cargarConteos();
         }}
