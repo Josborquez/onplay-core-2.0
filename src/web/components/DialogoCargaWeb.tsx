@@ -32,7 +32,7 @@ interface RespuestaCarga {
   resumen: {
     cargar: number;
     unidades: number;
-    omitidos: { ya_controla: number; no_inventariable: number; sin_cantidad: number; en_cero: number; conflicto: number };
+    omitidos: { ya_controla: number; con_historia: number; no_inventariable: number; sin_cantidad: number; en_cero: number; conflicto: number };
   };
   canales: CanalCarga[];
   muestra: { productoId: string; sku: string; nombre: string; cantidad: number; canalId: string }[];
@@ -174,6 +174,12 @@ export function DialogoCargaWeb({ abierto, ubicaciones, onCerrar, onHecho }: Pro
               <p className="text-chico text-lab3">
                 Quedan fuera: <span className="num">{o.ya_controla}</span> que ya controlan stock (no se tocan) · <span className="num">{o.en_cero}</span> que la tienda tiene en 0 (no se
                 encienden en cero, porque no se podrían vender en el mesón) · <span className="num">{o.sin_cantidad}</span> sin cantidad informada
+                {o.con_historia > 0 ? (
+                  <>
+                    {' '}
+                    · <span className="num">{o.con_historia}</span> que controlaron stock antes y alguien lo apagó
+                  </>
+                ) : null}
                 {o.no_inventariable > 0 ? (
                   <>
                     {' '}

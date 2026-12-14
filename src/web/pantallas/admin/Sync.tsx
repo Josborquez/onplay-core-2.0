@@ -52,6 +52,8 @@ interface ResumenImportacion {
   sinClasificar: number;
   duplicadosMarcados: number;
   despublicados?: number;
+  /** R-049: productos que empezaron a controlar stock con la cantidad leída. */
+  stockCargado?: { productos: number; unidades: number; fallidos: number } | null;
   errores: { detalle: string }[];
   duracionMs: number;
 }
@@ -234,7 +236,7 @@ export function Sync() {
               avisar({
                 tono: 'ok',
                 titulo: `Catálogo traído de ${NOMBRE_CANAL[r.canalId] ?? r.canalId}.`,
-                detalle: `${r.creados} productos nuevos · ${r.actualizados} actualizados · ${r.omitidos} sin cambios.`,
+                detalle: `${r.creados} productos nuevos · ${r.actualizados} actualizados · ${r.omitidos} sin cambios.${r.stockCargado && r.stockCargado.productos > 0 ? ` ${r.stockCargado.productos} empezaron a controlar stock (${r.stockCargado.unidades} unidades).` : ''}`,
               });
               break;
             }
@@ -639,6 +641,13 @@ export function Sync() {
               <p className="num text-cuerpo text-lab2">
                 {resumenImport.creados} productos nuevos · {resumenImport.actualizados} actualizados · {resumenImport.omitidos} sin cambios · {resumenImport.despublicados ?? 0} ya no están en la tienda · {resumenImport.duplicadosMarcados} posibles duplicados
               </p>
+              {resumenImport.stockCargado && (resumenImport.stockCargado.productos > 0 || resumenImport.stockCargado.fallidos > 0) ? (
+                <p className="num mt-1 text-cuerpo text-lab2">
+                  Stock: {resumenImport.stockCargado.productos} producto{resumenImport.stockCargado.productos === 1 ? '' : 's'} que no controlaban stock ahora lo controlan, con{' '}
+                  {resumenImport.stockCargado.unidades} unidad{resumenImport.stockCargado.unidades === 1 ? '' : 'es'} según la tienda. Los que ya controlaban no se tocaron.
+                  {resumenImport.stockCargado.fallidos > 0 ? ` ${resumenImport.stockCargado.fallidos} quedaron fuera; revísalos en Stock.` : ''}
+                </p>
+              ) : null}
               {resumenImport.errores.length > 0 ? (
                 <p className="mt-1 text-chico text-alerta">
                   {resumenImport.errores.length} producto{resumenImport.errores.length > 1 ? 's' : ''} con problemas en la tienda (sin precio o código repetido): no entran al maestro hasta corregirlos en la web. El detalle está en la bitácora al pie.

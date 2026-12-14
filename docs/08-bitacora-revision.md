@@ -64,6 +64,7 @@
 | R-046 | 2026-12-06 | Clientes: crédito de tienda | El cliente no se enteraba de sus cargas ni de lo que gastaba con saldo; el dueño pidió además que «Monedero» se llame «Crédito de tienda» | En producción desde 2026-12-06 |
 | R-047 | 2026-12-14 | Backoffice: pantallas con el patrón v1.1 | Catorce pantallas seguían sin el rediseño v2 de R-029 (tablas con scroll, hileras de botones chicos, avisos arriba de la página) | En staging desde 2026-12-14; pendiente la revisión visual del dueño |
 | R-048 | 2026-12-14 | Stock: casi todo el catálogo dice «No controla» | El dueño pide tomar como stock inicial la cantidad que ya está cargada en onplaygames.cl y onplay.cl | En staging desde 2026-12-14; pendiente probar la simulación y la carga en pantalla |
+| R-049 | 2026-12-14 | Tiendas web: traer el catálogo no cambiaba el stock | El dueño pide que al traer el catálogo se actualice el stock de los productos | Hecho en local; pendiente staging |
 
 ---
 
@@ -557,6 +558,17 @@
 - **Qué se construyó:** regla pura `src/dominio/cargaInicial.ts` (`decidirCargaInicial`, `resumirCarga`; 10 tests); `POST /stock/carga-inicial-web?dryRun=` en `rutas/stock.ts` (admin; **simulación por defecto**, S1; cuerpo `{ubicacionId?, canalId?}`; devuelve resumen, detalle por tienda con la fecha de la lectura, muestra de 50 y conflictos; al aplicar, una transacción por producto con el candado de `StockActual` tomado antes de revisar de nuevo `controlaStock`, un error por producto no aborta el lote, y repetirla solo carga lo que falte); `components/DialogoCargaWeb.tsx` desde el menú «⋯» de Stock (solo admin): simula al abrir, avisa si la lectura tiene más de un día y enlaza a Tiendas web, y aplica solo tras confirmar.
 - **Ojo con E3:** la ingesta de pedidos web descuenta de `SYNC_UBICACION_ONLINE` (bodega) y el push de stock publica las ubicaciones `publicable`. Si el stock único queda en Mostrador, antes de encender `ingestaPedidos`/`pushStock` hay que alinear esa configuración (Mostrador publicable y ubicación online = mostrador, o cargar en Bodega). Hoy ambos interruptores dependen del candado `SYNC_SOLO_LECTURA`.
 - **Dato de local:** onplaygames.cl informa cantidad en 467 de 469 vínculos (293 con unidades, 859 unidades, leído el 2026-09-03); onplay.cl no informa cantidad en ninguno de sus 2.879 vínculos locales (catálogo anterior a R-018; falta ver qué informa el catálogo nuevo en producción).
+
+---
+
+### R-049 · Traer el catálogo enciende el stock de lo que aún no controla
+
+- **Fecha:** 2026-12-14. **Estado:** Hecho en local; **pendiente** staging y una lectura real del catálogo. **Origen:** el dueño: «cuando se trae el catálogo se debería de actualizar el stock de los productos». Entre cuatro alcances eligió «cargar solo lo que aún no controla».
+- **Decisión:** cada lectura REAL del catálogo de una tienda (completa `importarCanal` e incremental `sincronizarIncremental`, que también corre por cron) termina ejecutando la carga de R-048 para esa tienda, en la ubicación de venta. **Los productos que ya controlan stock no se tocan nunca**: su cantidad es la del libro. Se descartó «la web manda siempre» porque una venta del mesón que la web no conoce sería devuelta al stock en la lectura siguiente; mantener ambos lados iguales es la sincronización de E3 (ingesta de pedidos + publicar stock), que sigue tras el candado.
+- **Regla nueva (también vale para el botón de R-048):** un producto que hoy no controla stock pero **tiene movimientos en el libro** (lo controló y alguien lo apagó a mano) no se vuelve a encender solo; se informa como `con_historia`.
+- **Qué se construyó:** la lógica de R-048 pasó a `src/api/stock/cargaInicialWeb.ts` (`cargaInicialWeb` para el botón y `cargarStockTrasLectura(canalId)` para las lecturas; nunca hace fallar la importación, usa el usuario `sistema@onplay.cl` y deja `origen: 'lectura del catálogo'` en la Auditoria); `ResumenImportacion`/`ResumenIncremental` ganan `stockCargado {productos, unidades, fallidos}` (queda en el `SyncLog`); la pantalla Tiendas web lo muestra en el aviso y en la tarjeta del resultado; interruptor `STOCK_CARGA_AL_LEER` (default `true`; `false` lo apaga y deja solo el botón).
+- **Ojo al desplegar:** donde el cron está encendido (producción), el primer incremental tras el despliegue encenderá el control de todos los productos con cantidad en la tienda, sin que nadie apriete nada; desde ahí el mesón no podrá vender más unidades que las cargadas (R-014). Las lecturas siguientes solo agregan productos nuevos. Staging tiene `SYNC_HABILITADO=false`: ahí solo ocurre al traer el catálogo a mano.
+- **Verificación:** 231 tests (11 de la regla), typecheck y build; el servicio en simulación contra la base local da 288 productos y 779 unidades de onplaygames.cl (167 en cero, 1 ya controla, 1 con historia, 0 conflictos). **No se probó** una lectura real del catálogo ni la carga aplicada.
 
 ---
 

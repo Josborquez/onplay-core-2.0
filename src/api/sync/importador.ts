@@ -21,6 +21,7 @@ import { prisma } from '../db.js';
 import { entorno } from '../entorno.js';
 import { mapearOnplay, mapearOnplaygames, type ResultadoMapeo } from './mapeo.js';
 import { registrarDiscrepancia } from './discrepancias.js';
+import { cargarStockTrasLectura, type StockCargado } from '../stock/cargaInicialWeb.js';
 import {
   CLAVE_PADRE_EXTERNO,
   CLAVE_VARIANTE,
@@ -65,6 +66,8 @@ export interface ResumenImportacion {
   duplicadosMarcados: number;
   /** R-018: vínculos publicados que el canal ya no devolvió (borrados en duro). */
   despublicados: number;
+  /** R-049: productos que empezaron a controlar stock con la cantidad leída (null = no corrió). */
+  stockCargado: StockCargado | null;
   errores: ErrorImportacion[];
   duracionMs: number;
 }
@@ -590,6 +593,7 @@ export async function importarCanal(
     sinClasificar: 0,
     duplicadosMarcados: 0,
     despublicados: 0,
+    stockCargado: null,
     errores: [],
     duracionMs: 0,
   };
@@ -693,6 +697,8 @@ export async function importarCanal(
 
   if (!dryRun) {
     resumen.duplicadosMarcados = await marcarDuplicados();
+    // R-049: con el espejo recién leído, enciende el stock de lo que aún no controla.
+    resumen.stockCargado = await cargarStockTrasLectura(canalId);
   }
   resumen.duracionMs = Date.now() - inicio;
 
@@ -726,6 +732,8 @@ export interface ResumenIncremental {
   actualizados: number;
   omitidos: number;
   despublicados: number;
+  /** R-049: ídem `ResumenImportacion.stockCargado`. */
+  stockCargado: StockCargado | null;
   errores: number;
   duracionMs: number;
 }
@@ -797,6 +805,7 @@ export async function sincronizarIncremental(canalId: CanalWoo): Promise<Resumen
     actualizados: 0,
     omitidos: 0,
     despublicados: 0,
+    stockCargado: null,
     errores: 0,
     duracionMs: 0,
   };
@@ -865,6 +874,7 @@ export async function sincronizarIncremental(canalId: CanalWoo): Promise<Resumen
 
   // Un cambio de precio puede crear (o resolver a futuro) pares nuevos: se re-marca.
   await marcarDuplicados();
+  resumen.stockCargado = await cargarStockTrasLectura(canalId);
   resumen.duracionMs = Date.now() - inicio;
 
   await prisma.syncLog.create({

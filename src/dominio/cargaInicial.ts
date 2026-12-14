@@ -16,12 +16,16 @@ export interface ProductoParaCarga {
   activo: boolean;
   controlaStock: boolean;
   tipo: string;
+  /** Tiene movimientos en el libro de stock: alguna vez controló stock y alguien lo apagó. */
+  tuvoMovimientos?: boolean;
   canales: EspejoCanal[];
 }
 
 export type MotivoOmision =
   /** Ya controla stock: su cantidad es la del libro, no la de la tienda. */
   | 'ya_controla'
+  /** Controló stock antes y se apagó a mano: no se vuelve a encender solo. */
+  | 'con_historia'
   /** Servicios y entradas de eventos no son mercadería. */
   | 'no_inventariable'
   /** Ninguna tienda informa una cantidad para este producto. */
@@ -40,6 +44,7 @@ const NO_INVENTARIABLES = new Set(['servicio', 'evento']);
 export function decidirCargaInicial(p: ProductoParaCarga): DecisionCarga {
   const no = (motivo: MotivoOmision, detalle?: string): DecisionCarga => ({ productoId: p.id, cargar: false, motivo, ...(detalle ? { detalle } : {}) });
   if (p.controlaStock) return no('ya_controla');
+  if (p.tuvoMovimientos) return no('con_historia');
   if (NO_INVENTARIABLES.has(p.tipo)) return no('no_inventariable');
 
   const conCantidad = p.canales.filter((c) => c.publicado && c.stockCanal !== null);
@@ -62,7 +67,7 @@ export interface ResumenCarga {
 }
 
 export function resumirCarga(decisiones: DecisionCarga[]): ResumenCarga {
-  const r: ResumenCarga = { cargar: 0, unidades: 0, omitidos: { ya_controla: 0, no_inventariable: 0, sin_cantidad: 0, en_cero: 0, conflicto: 0 } };
+  const r: ResumenCarga = { cargar: 0, unidades: 0, omitidos: { ya_controla: 0, con_historia: 0, no_inventariable: 0, sin_cantidad: 0, en_cero: 0, conflicto: 0 } };
   for (const d of decisiones) {
     if (d.cargar) {
       r.cargar += 1;

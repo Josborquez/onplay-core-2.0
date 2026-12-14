@@ -30,6 +30,8 @@ export const entorno = {
   // §11: apagar el cron sin tocar código, y ajustar la frecuencia si hiciera falta.
   syncHabilitado: (process.env.SYNC_HABILITADO ?? 'true') !== 'false',
   syncCron: process.env.SYNC_CRON ?? '*/30 * * * *',
+  // R-049: cada lectura real del catálogo enciende el stock de lo que aún no controla.
+  stockCargaAlLeer: (process.env.STOCK_CARGA_AL_LEER ?? 'true') !== 'false',
   // E3 §11 — la unidad programada es la corrida completa (pedidos → precios → stock).
   syncCronCompleta: process.env.SYNC_CRON_COMPLETA ?? '*/15 * * * *',
   syncLote: Number(process.env.SYNC_LOTE ?? 50),

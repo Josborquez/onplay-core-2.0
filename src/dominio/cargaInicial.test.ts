@@ -27,6 +27,10 @@ describe('decidirCargaInicial (R-048)', () => {
     expect(decidirCargaInicial(producto([canal('onplaygames_cl', 4)], { controlaStock: true }))).toMatchObject({ cargar: false, motivo: 'ya_controla' });
   });
 
+  it('no vuelve a encender un producto que ya tuvo movimientos de stock', () => {
+    expect(decidirCargaInicial(producto([canal('onplaygames_cl', 4)], { tuvoMovimientos: true }))).toMatchObject({ cargar: false, motivo: 'con_historia' });
+  });
+
   it('no carga servicios ni entradas de eventos', () => {
     expect(decidirCargaInicial(producto([canal('onplay_cl', 30)], { tipo: 'evento' }))).toMatchObject({ cargar: false, motivo: 'no_inventariable' });
     expect(decidirCargaInicial(producto([canal('onplay_cl', 1)], { tipo: 'servicio' }))).toMatchObject({ cargar: false, motivo: 'no_inventariable' });
