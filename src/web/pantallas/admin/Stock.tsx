@@ -8,11 +8,13 @@ import { useNavigate } from 'react-router-dom';
 import { api, descargar } from '../../api.js';
 import { categorias } from '../../catalogo.js';
 import { Boton, Insignia, Segmentado, Vacio } from '../../components/base.js';
+import { DialogoCargaWeb } from '../../components/DialogoCargaWeb.js';
 import { DialogoMovimientoStock, type MotivoManual } from '../../components/DialogoMovimientoStock.js';
 import { MenuAcciones } from '../../components/MenuAcciones.js';
 import { CeldaDoble, Tabla, type Columna } from '../../components/Tabla.js';
 import { useAvisos } from '../../components/Toast.js';
-import { ETIQUETA_TIPO, type EstadoStock, type TipoProducto } from '../../tipos.js';
+import { useSesion } from '../../sesion.js';
+import { ETIQUETA_TIPO, rolAlcanza, type EstadoStock, type TipoProducto } from '../../tipos.js';
 import { clp } from '../../utils/formato.js';
 import { aplanarCategorias, CampoBuscar, Encabezado, Filtro, Filtros, Paginacion, Selecto, type OpcionCategoria } from './util.js';
 
@@ -66,6 +68,9 @@ const ETIQUETA_ESTADO: Record<EstadoStock, { texto: string; tono: 'neutro' | 'ok
 export function Stock() {
   const navegar = useNavigate();
   const { avisar } = useAvisos();
+  const { usuario } = useSesion();
+  const esAdmin = usuario ? rolAlcanza(usuario.rol, 'admin') : false;
+  const [cargaWeb, setCargaWeb] = useState(false);
   const [q, setQ] = useState('');
   const [ubicacionId, setUbicacionId] = useState('');
   const [estado, setEstado] = useState<FiltroEstado>('todos');
@@ -181,6 +186,8 @@ export function Stock() {
               items={[
                 { etiqueta: 'Exportar CSV', onClick: exportar },
                 { etiqueta: 'Ver recuentos', onClick: () => navegar('/admin/recuentos') },
+                // R-048: solo admin; el diálogo simula antes de aplicar.
+                ...(esAdmin ? [{ etiqueta: 'Cargar stock desde las tiendas web…', onClick: () => setCargaWeb(true), separadorAntes: true }] : []),
               ]}
             />
           </>
@@ -254,6 +261,17 @@ export function Stock() {
             : [{ etiqueta: 'Ingresar y encender control', onClick: () => abrir(p, 'compra') }]
         }
         pie={datos && datos.total > datos.porPagina ? <Paginacion pagina={datos.pagina} porPagina={datos.porPagina} total={datos.total} onPagina={setPagina} sustantivo="productos" /> : undefined}
+      />
+
+      <DialogoCargaWeb
+        abierto={cargaWeb}
+        ubicaciones={ubicaciones}
+        onCerrar={() => setCargaWeb(false)}
+        onHecho={(detalle, fallidos) => {
+          avisar({ tono: fallidos > 0 ? 'error' : 'ok', titulo: fallidos > 0 ? 'Stock cargado, con productos fuera.' : 'Stock inicial cargado.', detalle });
+          cargar();
+          cargarConteos();
+        }}
       />
 
       <DialogoMovimientoStock

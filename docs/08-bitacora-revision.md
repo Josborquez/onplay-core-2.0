@@ -63,6 +63,7 @@
 | R-045 | 2026-12-06 | Clientes: menú «⋯ → Cargar saldo» | El atajo de la lista solo abría la ficha; había que volver a pulsar «Cargar saldo» | En producción desde 2026-12-06 |
 | R-046 | 2026-12-06 | Clientes: crédito de tienda | El cliente no se enteraba de sus cargas ni de lo que gastaba con saldo; el dueño pidió además que «Monedero» se llame «Crédito de tienda» | En producción desde 2026-12-06 |
 | R-047 | 2026-12-14 | Backoffice: pantallas con el patrón v1.1 | Catorce pantallas seguían sin el rediseño v2 de R-029 (tablas con scroll, hileras de botones chicos, avisos arriba de la página) | En staging desde 2026-12-14; pendiente la revisión visual del dueño |
+| R-048 | 2026-12-14 | Stock: casi todo el catálogo dice «No controla» | El dueño pide tomar como stock inicial la cantidad que ya está cargada en onplaygames.cl y onplay.cl | Hecho en local; pendiente probarlo en pantalla y staging |
 
 ---
 
@@ -544,6 +545,18 @@
 - **Verificación:** typecheck, 216 tests y `npm run build` limpios. **No hubo revisión visual:** no se pudo entrar a la app local (crear un usuario de prueba no estaba autorizado). De paso, la MariaDB local no arrancaba por un log de Aria dañado (`aria_log*` respaldado en `C:\xampp\mysql\aria_respaldo_2026-12-14` y regenerado; datos intactos).
 - **Por revisar en pantalla:** el campo «Contado» del recuento en teléfono (modo tarjeta), el umbral de tarjetas del reporte de ventas, y las tablas dentro de secciones plegables (dos sombras anidadas).
 - **Ideas agendadas (no construidas):** fila clicable/expandible y fila de total en `Tabla`, `CampoFecha` y área de texto con error en `base.tsx`, `ConmutadorVista` de 44 px.
+
+---
+
+### R-048 · Cargar el stock inicial desde las tiendas web
+
+- **Fecha:** 2026-12-14. **Estado:** Hecho en local (regla con tests, typecheck y build); **pendiente** probar la simulación y la carga en pantalla, y staging. **Origen:** el dueño, al ver «No controla» en la columna Stock de Productos: «lee el stock cargado del producto desde las bases OnplayGames.cl y Onplay.cl», y eligió «cargarlo como stock inicial».
+- **Qué pasaba:** el control de stock se enciende producto a producto (P4) con un recuento, un ingreso o una compra; el espejo de la tienda (`ProductoCanal.stockCanal`, R-011) es solo informativo y nunca suma al inventario. Con 6 de 3.345 productos controlando stock en local, el catálogo entero se ve «No controla» aunque las tiendas tengan sus cantidades.
+- **Decisión:** una carga **única y explícita**, no una regla permanente: el espejo sigue sin sumar al inventario (R-011, R-036). A cada producto activo que NO controla stock y cuya tienda informa una cantidad mayor que 0 se le registra un movimiento `recuento_inicial` por esa cantidad (referencia `canal`) y se enciende `controlaStock`, con Auditoria `ajustar_stock`. **Ubicación:** por defecto la de venta (Mostrador), porque el dueño aclara que el stock de la tienda web es el mismo de la tienda física («el stock actual de la tienda es el mismo de la bodega o el mostrador; solo snacks y bebidas tienen stock en mostrador y en bodega»); se puede elegir otra antes de aplicar.
+- **Lo que NO hace:** no toca productos que ya controlan stock; no enciende en cero lo que la tienda tiene en 0 (con R-014 quedaría imposible de vender en el mesón); no carga servicios ni entradas de eventos; si dos tiendas informan cantidades distintas para el mismo producto (también 0 contra N) lo deja como conflicto para una persona; no escribe en las tiendas.
+- **Qué se construyó:** regla pura `src/dominio/cargaInicial.ts` (`decidirCargaInicial`, `resumirCarga`; 10 tests); `POST /stock/carga-inicial-web?dryRun=` en `rutas/stock.ts` (admin; **simulación por defecto**, S1; cuerpo `{ubicacionId?, canalId?}`; devuelve resumen, detalle por tienda con la fecha de la lectura, muestra de 50 y conflictos; al aplicar, una transacción por producto con el candado de `StockActual` tomado antes de revisar de nuevo `controlaStock`, un error por producto no aborta el lote, y repetirla solo carga lo que falte); `components/DialogoCargaWeb.tsx` desde el menú «⋯» de Stock (solo admin): simula al abrir, avisa si la lectura tiene más de un día y enlaza a Tiendas web, y aplica solo tras confirmar.
+- **Ojo con E3:** la ingesta de pedidos web descuenta de `SYNC_UBICACION_ONLINE` (bodega) y el push de stock publica las ubicaciones `publicable`. Si el stock único queda en Mostrador, antes de encender `ingestaPedidos`/`pushStock` hay que alinear esa configuración (Mostrador publicable y ubicación online = mostrador, o cargar en Bodega). Hoy ambos interruptores dependen del candado `SYNC_SOLO_LECTURA`.
+- **Dato de local:** onplaygames.cl informa cantidad en 467 de 469 vínculos (293 con unidades, 859 unidades, leído el 2026-09-03); onplay.cl no informa cantidad en ninguno de sus 2.879 vínculos locales (catálogo anterior a R-018; falta ver qué informa el catálogo nuevo en producción).
 
 ---
 

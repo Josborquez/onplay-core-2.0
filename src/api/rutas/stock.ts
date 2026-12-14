@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { prisma } from '../db.js';
 import { idsSubarbol } from '../categorias.js';
 import { ErrorStock, bloquearStock, registrarMovimiento, resumenStock, stockPorUbicacion } from '../stock/libro.js';
-import { avisoWeb, firmarCantidadManual, type EstadoStock, type MotivoStock } from '@onplay/dominio';
+import { avisoWeb, decidirCargaInicial, firmarCantidadManual, resumirCarga, type DecisionCarga, type EstadoStock, type MotivoStock } from '@onplay/dominio';
 import { randomUUID } from 'node:crypto';
 
 const ESTADOS: EstadoStock[] = ['sin_control', 'negativo', 'quiebre', 'bajo', 'ok'];
@@ -355,6 +355,133 @@ export default async function rutasStock(app: FastifyInstance) {
       return { referenciaId, salida, entrada };
     });
     return reply.code(201).send({ ...resultado, producto: producto.nombre, desde: desde.codigo, hasta: hasta.codigo });
+  });
+
+  // ---------- R-048: carga inicial desde el espejo de las tiendas web ----------
+  // A cada producto que NO controla stock y cuya tienda informa una cantidad > 0 se le enciende el
+  // control con esa cantidad (`recuento_inicial`, referencia = canal). Simulación por defecto (S1);
+  // no escribe en las tiendas ni toca productos que ya controlan stock. Repetible: lo ya cargado
+  // sale como `ya_controla` en la corrida siguiente.
+  interface CuerpoCargaWeb {
+    ubicacionId?: unknown;
+    canalId?: unknown;
+  }
+
+  app.post<{ Body: CuerpoCargaWeb; Querystring: { dryRun?: string } }>('/stock/carga-inicial-web', admin, async (req, reply) => {
+    const b = req.body ?? {};
+    const dryRun = req.query.dryRun !== 'false';
+    const canalId = typeof b.canalId === 'string' && b.canalId ? b.canalId : null;
+    const ubicacion =
+      typeof b.ubicacionId === 'string' && b.ubicacionId
+        ? await prisma.ubicacion.findFirst({ where: { id: b.ubicacionId, activa: true } })
+        : await prisma.ubicacion.findFirst({ where: { esVenta: true, activa: true } });
+    if (!ubicacion) return reply.code(422).send({ error: 'UBICACION_NO_ENCONTRADA' });
+
+    const canales = await prisma.canal.findMany({ where: { tipo: 'woocommerce', ...(canalId ? { id: canalId } : {}) }, select: { id: true, nombre: true } });
+    if (canales.length === 0) return reply.code(422).send({ error: 'CANAL_NO_ENCONTRADO' });
+    const idsCanal = canales.map((c) => c.id);
+
+    const productos = await prisma.producto.findMany({
+      where: { activo: true, canales: { some: { canalId: { in: idsCanal }, stockCanal: { not: null } } } },
+      select: {
+        id: true,
+        sku: true,
+        nombre: true,
+        tipo: true,
+        activo: true,
+        controlaStock: true,
+        canales: { where: { canalId: { in: idsCanal } }, select: { canalId: true, stockCanal: true, publicado: true, stockCanalEn: true } },
+      },
+      orderBy: { id: 'asc' },
+    });
+    const porId = new Map(productos.map((p) => [p.id, p]));
+    const decisiones: DecisionCarga[] = productos.map((p) => decidirCargaInicial(p));
+    const aCargar = decisiones.filter((d): d is Extract<DecisionCarga, { cargar: true }> => d.cargar);
+
+    const porCanal = canales.map((c) => {
+      const suyas = aCargar.filter((d) => d.canalId === c.id);
+      const lecturas = suyas.map((d) => d.leidoEn?.getTime()).filter((t): t is number => typeof t === 'number');
+      return {
+        canalId: c.id,
+        nombre: c.nombre,
+        cargar: suyas.length,
+        unidades: suyas.reduce((n, d) => n + d.cantidad, 0),
+        lecturaMasAntigua: lecturas.length ? new Date(Math.min(...lecturas)) : null,
+        lecturaMasReciente: lecturas.length ? new Date(Math.max(...lecturas)) : null,
+      };
+    });
+    const fila = (d: Extract<DecisionCarga, { cargar: true }>) => {
+      const p = porId.get(d.productoId)!;
+      return { productoId: p.id, sku: p.sku, nombre: p.nombre, cantidad: d.cantidad, canalId: d.canalId };
+    };
+    const conflictos = decisiones
+      .filter((d): d is Extract<DecisionCarga, { cargar: false }> => !d.cargar && d.motivo === 'conflicto')
+      .slice(0, 50)
+      .map((d) => ({ sku: porId.get(d.productoId)!.sku, nombre: porId.get(d.productoId)!.nombre, detalle: d.detalle ?? '' }));
+    const base = {
+      dryRun,
+      ubicacion: { id: ubicacion.id, codigo: ubicacion.codigo, nombre: ubicacion.nombre },
+      resumen: resumirCarga(decisiones),
+      canales: porCanal,
+      muestra: aCargar.slice(0, 50).map(fila),
+      conflictos,
+    };
+    if (dryRun) return base;
+
+    let aplicados = 0;
+    let unidades = 0;
+    const fallidos: { sku: string; nombre: string; detalle: string }[] = [];
+    for (const d of aCargar) {
+      const p = porId.get(d.productoId)!;
+      try {
+        const hecho = await prisma.$transaction(async (tx) => {
+          const vigente = await bloquearStock(tx, p.id, ubicacion.id);
+          // Con el candado tomado: otro proceso pudo encender el control entretanto.
+          const actual = await tx.producto.findUnique({ where: { id: p.id }, select: { controlaStock: true, activo: true } });
+          if (!actual || !actual.activo || actual.controlaStock) return 'ya_controla';
+          if (vigente !== 0) return `tiene ${vigente} en ${ubicacion.nombre} de un control anterior`;
+          const mov = await registrarMovimiento(tx, {
+            productoId: p.id,
+            ubicacionId: ubicacion.id,
+            cantidad: d.cantidad,
+            motivo: 'recuento_inicial',
+            referenciaTipo: 'canal',
+            referenciaId: d.canalId,
+            nota: `Carga inicial desde ${d.canalId}: la tienda informaba ${d.cantidad}`,
+            usuarioId: req.user.sub,
+          });
+          await tx.producto.update({ where: { id: p.id }, data: { controlaStock: true } });
+          await tx.auditoria.create({
+            data: {
+              usuarioId: req.user.sub,
+              entidad: 'producto',
+              entidadId: p.id,
+              accion: 'ajustar_stock',
+              valorAnterior: { controlaStock: false },
+              valorNuevo: {
+                controlaStock: true,
+                motivo: 'carga inicial desde la tienda web',
+                canalId: d.canalId,
+                cantidad: d.cantidad,
+                ubicacion: ubicacion.codigo,
+                leidoEn: d.leidoEn?.toISOString() ?? null,
+                movimientoId: mov.movimientoId,
+              },
+            },
+          });
+          return 'ok';
+        });
+        if (hecho === 'ok') {
+          aplicados += 1;
+          unidades += d.cantidad;
+        } else if (hecho !== 'ya_controla') fallidos.push({ sku: p.sku, nombre: p.nombre, detalle: hecho });
+      } catch (e) {
+        // Un error por producto nunca aborta el lote.
+        fallidos.push({ sku: p.sku, nombre: p.nombre, detalle: e instanceof ErrorStock ? String(e.message) : 'error al registrar' });
+        req.log.error({ err: e, productoId: p.id }, 'carga inicial web: producto fallido');
+      }
+    }
+    return { ...base, aplicados, unidadesAplicadas: unidades, fallidos: fallidos.slice(0, 50), totalFallidos: fallidos.length };
   });
 
   // Verificación M1 (§6.2): compara el resumen con SUM(movimientos). Solo reporta.

@@ -125,3 +125,12 @@ export {
   type FilaInventario,
   type ResumenInventario,
 } from './analisis.js';
+export {
+  decidirCargaInicial,
+  resumirCarga,
+  type EspejoCanal,
+  type ProductoParaCarga,
+  type MotivoOmision,
+  type DecisionCarga,
+  type ResumenCarga,
+} from './cargaInicial.js';
