@@ -62,7 +62,7 @@
 | R-044 | 2026-12-06 | Diálogos (todos los que usan `Dialogo`) | Al escribir en un campo de un diálogo (p. ej. un nombre) el foco saltaba a la X de cerrar después de cada letra | En producción desde 2026-12-06 |
 | R-045 | 2026-12-06 | Clientes: menú «⋯ → Cargar saldo» | El atajo de la lista solo abría la ficha; había que volver a pulsar «Cargar saldo» | En producción desde 2026-12-06 |
 | R-046 | 2026-12-06 | Clientes: crédito de tienda | El cliente no se enteraba de sus cargas ni de lo que gastaba con saldo; el dueño pidió además que «Monedero» se llame «Crédito de tienda» | En producción desde 2026-12-06 |
-| R-047 | 2026-12-14 | Backoffice: pantallas con el patrón v1.1 | Catorce pantallas seguían sin el rediseño v2 de R-029 (tablas con scroll, hileras de botones chicos, avisos arriba de la página) | Hecho en local (typecheck, tests y build limpios); pendiente la revisión visual y staging |
+| R-047 | 2026-12-14 | Backoffice: pantallas con el patrón v1.1 | Catorce pantallas seguían sin el rediseño v2 de R-029 (tablas con scroll, hileras de botones chicos, avisos arriba de la página) | En staging desde 2026-12-14; pendiente la revisión visual del dueño |
 
 ---
 
@@ -523,7 +523,7 @@
 
 ### R-047 · Rediseño v2 en las pantallas que faltaban
 
-- **Fecha:** 2026-12-14. **Estado:** Hecho en local; **pendiente** la revisión visual del dueño y el paso a staging. **Origen:** el dueño: «migra las pantallas que faltan» (las pendientes de R-029, spec `docs/05-SDD-diseno-interfaz-v2.md` §7).
+- **Fecha:** 2026-12-14. **Estado:** En staging (`core-staging.onplaygames.cl`, build `01a275c3…` desde zip a las 18:15 UTC, commit `4f19901`; `/salud` ok con migraciones al día); **pendiente** la revisión visual del dueño antes de producción. **Origen:** el dueño: «migra las pantallas que faltan» (las pendientes de R-029, spec `docs/05-SDD-diseno-interfaz-v2.md` §7).
 - **Alcance:** solo presentación; ninguna ruta de la API, cuerpo de petición, regla de negocio ni permiso cambia (P1). Se comparó cada llamada `api()`/`descargar()` antes y después: son las mismas. Regla de §7: mismo orden que §4, `Tabla` en vez de `<table>` o listas, toasts en vez de `Banner` de resultado, `Boton ajustado`, menú «⋯» de 44 px por fila, errores en el campo o en `PieDialogo`.
 - **Componente compartido:** `Tabla` gana `detalle(fila)` para desplegar contenido bajo una fila.
 - **Pantallas:**
