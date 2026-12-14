@@ -64,7 +64,7 @@
 | R-046 | 2026-12-06 | Clientes: crédito de tienda | El cliente no se enteraba de sus cargas ni de lo que gastaba con saldo; el dueño pidió además que «Monedero» se llame «Crédito de tienda» | En producción desde 2026-12-06 |
 | R-047 | 2026-12-14 | Backoffice: pantallas con el patrón v1.1 | Catorce pantallas seguían sin el rediseño v2 de R-029 (tablas con scroll, hileras de botones chicos, avisos arriba de la página) | En staging desde 2026-12-14; pendiente la revisión visual del dueño |
 | R-048 | 2026-12-14 | Stock: casi todo el catálogo dice «No controla» | El dueño pide tomar como stock inicial la cantidad que ya está cargada en onplaygames.cl y onplay.cl | En staging desde 2026-12-14; pendiente probar la simulación y la carga en pantalla |
-| R-049 | 2026-12-14 | Tiendas web: traer el catálogo no cambiaba el stock | El dueño pide que al traer el catálogo se actualice el stock de los productos | Hecho en local; pendiente staging |
+| R-049 | 2026-12-14 | Tiendas web: traer el catálogo no cambiaba el stock | El dueño pide que al traer el catálogo se actualice el stock de los productos | En staging desde 2026-12-14; pendiente una lectura real del catálogo |
 
 ---
 
@@ -563,7 +563,7 @@
 
 ### R-049 · Traer el catálogo enciende el stock de lo que aún no controla
 
-- **Fecha:** 2026-12-14. **Estado:** Hecho en local; **pendiente** staging y una lectura real del catálogo. **Origen:** el dueño: «cuando se trae el catálogo se debería de actualizar el stock de los productos». Entre cuatro alcances eligió «cargar solo lo que aún no controla».
+- **Fecha:** 2026-12-14. **Estado:** En staging (`core-staging.onplaygames.cl`, build `01a275f8…` desde zip a las 19:13 UTC, commit `4016e99`; `/salud` ok, cron apagado); **pendiente** probarlo con una lectura real del catálogo. **Origen:** el dueño: «cuando se trae el catálogo se debería de actualizar el stock de los productos». Entre cuatro alcances eligió «cargar solo lo que aún no controla».
 - **Decisión:** cada lectura REAL del catálogo de una tienda (completa `importarCanal` e incremental `sincronizarIncremental`, que también corre por cron) termina ejecutando la carga de R-048 para esa tienda, en la ubicación de venta. **Los productos que ya controlan stock no se tocan nunca**: su cantidad es la del libro. Se descartó «la web manda siempre» porque una venta del mesón que la web no conoce sería devuelta al stock en la lectura siguiente; mantener ambos lados iguales es la sincronización de E3 (ingesta de pedidos + publicar stock), que sigue tras el candado.
 - **Regla nueva (también vale para el botón de R-048):** un producto que hoy no controla stock pero **tiene movimientos en el libro** (lo controló y alguien lo apagó a mano) no se vuelve a encender solo; se informa como `con_historia`.
 - **Qué se construyó:** la lógica de R-048 pasó a `src/api/stock/cargaInicialWeb.ts` (`cargaInicialWeb` para el botón y `cargarStockTrasLectura(canalId)` para las lecturas; nunca hace fallar la importación, usa el usuario `sistema@onplay.cl` y deja `origen: 'lectura del catálogo'` en la Auditoria); `ResumenImportacion`/`ResumenIncremental` ganan `stockCargado {productos, unidades, fallidos}` (queda en el `SyncLog`); la pantalla Tiendas web lo muestra en el aviso y en la tarjeta del resultado; interruptor `STOCK_CARGA_AL_LEER` (default `true`; `false` lo apaga y deja solo el botón).
