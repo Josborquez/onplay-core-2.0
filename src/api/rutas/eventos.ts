@@ -18,10 +18,10 @@ import {
 
 const CANAL = 'onplay_cl' as const;
 
-class ErrorOrigen extends Error {}
+export class ErrorOrigen extends Error {}
 
 /** GET a la API pública del plugin. Sin credenciales: son los mismos datos que ve un visitante. */
-async function leerPlugin<T>(ruta: string, query: Record<string, string> = {}): Promise<T> {
+export async function leerPlugin<T>(ruta: string, query: Record<string, string> = {}): Promise<T> {
   const base = entorno.canales[CANAL].url;
   if (!base) throw new ErrorOrigen('WOO_ONPLAY_URL no está configurada');
   const url = new URL(`/wp-json/onplay-eventos/v1/${ruta}`, base);

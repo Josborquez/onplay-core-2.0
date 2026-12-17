@@ -134,3 +134,28 @@ export {
   type DecisionCarga,
   type ResumenCarga,
 } from './cargaInicial.js';
+// R-051 — Pizarra de la tienda (docs/15)
+export {
+  restanteAhora,
+  aplicarAccion,
+  duracionValida,
+  formatearReloj,
+  vigenteEn,
+  esFecha,
+  esHora,
+  armarCalendario,
+  sumarDiasFecha,
+  diaSemanaDe,
+  normalizarAjustes,
+  AJUSTES_POR_DEFECTO,
+  DURACION_MAXIMA_SEG,
+  type Cronometro,
+  type AccionCronometro,
+  type ErrorCronometro,
+  type ActividadCalendario,
+  type EventoParaCalendario,
+  type ItemCalendario,
+  type DiaCalendario,
+  type JuegoPizarra,
+  type AjustesPizarra,
+} from './pizarra.js';

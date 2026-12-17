@@ -212,18 +212,18 @@ model ProductoCanal {
 }
 
 model Usuario {
-  id           String     @id @default(cuid())
-  nombre       String
-  email        String     @unique
-  passwordHash String
-  rol          RolUsuario @default(vendedor)
-  activo       Boolean    @default(true)
+  id               String     @id @default(cuid())
+  nombre           String
+  email            String     @unique
+  passwordHash     String
+  rol              RolUsuario @default(vendedor)
+  activo           Boolean    @default(true)
   // 2.0 §5.4: el admin inicial nace con la clave del entorno y debe cambiarla al primer inicio de sesión.
-  debeCambiarClave Boolean @default(false)
-  creadoEn     DateTime   @default(now())
+  debeCambiarClave Boolean    @default(false)
+  creadoEn         DateTime   @default(now())
   // R-040: baja lógica («Eliminar» en Sistema → Usuarios). Nada se borra (P9): la fila queda para
   // las ventas y la auditoría; el correo se libera renombrándolo.
-  eliminadoEn  DateTime?
+  eliminadoEn      DateTime?
 
   turnos                 TurnoCaja[]
   ventas                 Venta[]              @relation("VentasRegistradas")
@@ -310,15 +310,15 @@ model Venta {
 }
 
 model VentaLinea {
-  id             String    @id @default(cuid())
+  id             String       @id @default(cuid())
   ventaId        String
-  venta          Venta     @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  venta          Venta        @relation(fields: [ventaId], references: [id], onDelete: Cascade)
   productoId     String? // null => ítem suelto no catalogado
-  producto       Producto? @relation(fields: [productoId], references: [id])
+  producto       Producto?    @relation(fields: [productoId], references: [id])
   descripcion    String // congelada al momento de la venta
   cantidad       Int
   precioUnitario Int
-  descuentoLinea Int       @default(0)
+  descuentoLinea Int          @default(0)
   totalLinea     Int
   // R-036 (docs/14 §5): costo congelado al vender. null = desconocido (nunca 0 por defecto).
   costoUnitario  Int?
@@ -737,14 +737,14 @@ model PedidoCanal {
 }
 
 model PedidoCanalLinea {
-  id               String      @id @default(cuid())
+  id               String       @id @default(cuid())
   pedidoId         String
-  pedido           PedidoCanal @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  pedido           PedidoCanal  @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
   externoItemId    Int
   externoSku       String?
   descripcion      String
   cantidad         Int
-  cantidadDevuelta Int         @default(0)
+  cantidadDevuelta Int          @default(0)
   precioUnitario   Int
   // R-036: importes autoritativos de la línea en el canal (con impuestos cuando el canal los separa).
   totalLinea       Int?
@@ -754,7 +754,7 @@ model PedidoCanalLinea {
   costoFuente      CostoFuente?
   costoEn          DateTime?
   productoId       String?
-  producto         Producto?   @relation(fields: [productoId], references: [id])
+  producto         Producto?    @relation(fields: [productoId], references: [id])
 
   discrepancias Discrepancia[]
 
@@ -807,15 +807,15 @@ model Proveedor {
 
 // Correspondencia aprendida: código del proveedor → producto del maestro, con unidades por bulto.
 model ProductoProveedor {
-  id                    String    @id @default(cuid())
-  proveedorId           String
-  proveedor             Proveedor @relation(fields: [proveedorId], references: [id])
-  codigoProveedor       String // tal como viene en el documento ("122629")
-  descripcionProveedor  String? // última descripción vista, informativa
-  productoId            String
-  producto              Producto  @relation(fields: [productoId], references: [id])
-  unidadesPorBulto      Int       @default(1) // 12 si la caja trae 12 y se vende por unidad
-  actualizadoEn         DateTime  @updatedAt
+  id                   String    @id @default(cuid())
+  proveedorId          String
+  proveedor            Proveedor @relation(fields: [proveedorId], references: [id])
+  codigoProveedor      String // tal como viene en el documento ("122629")
+  descripcionProveedor String? // última descripción vista, informativa
+  productoId           String
+  producto             Producto  @relation(fields: [productoId], references: [id])
+  unidadesPorBulto     Int       @default(1) // 12 si la caja trae 12 y se vende por unidad
+  actualizadoEn        DateTime  @updatedAt
 
   @@unique([proveedorId, codigoProveedor])
   @@index([productoId])
@@ -872,22 +872,22 @@ model Compra {
 }
 
 model CompraLinea {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   compraId         String
-  compra           Compra   @relation(fields: [compraId], references: [id])
+  compra           Compra    @relation(fields: [compraId], references: [id])
   orden            Int
   codigoProveedor  String?
   descripcion      String // congelada, tal como vino
   productoId       String? // null = sin vincular todavía; al recibir, lo sin producto NO entra al stock
   producto         Producto? @relation(fields: [productoId], references: [id])
-  bultos           Int      @default(0) // cajas
-  unidadesPorBulto Int      @default(1)
-  sueltas          Int      @default(0) // unidades fuera de caja
+  bultos           Int       @default(0) // cajas
+  unidadesPorBulto Int       @default(1)
+  sueltas          Int       @default(0) // unidades fuera de caja
   cantidad         Int // unidades que entran = bultos × unidadesPorBulto + sueltas
-  neto             Int      @default(0) // CLP de la línea, sin impuestos
-  impuestos        Int      @default(0) // IVA + específicos de la línea, CLP
-  total            Int      @default(0) // neto + impuestos, CLP
-  costoUnitario    Int      @default(0) // total / cantidad, redondeado: lo que cuesta cada unidad puesta en la tienda
+  neto             Int       @default(0) // CLP de la línea, sin impuestos
+  impuestos        Int       @default(0) // IVA + específicos de la línea, CLP
+  total            Int       @default(0) // neto + impuestos, CLP
+  costoUnitario    Int       @default(0) // total / cantidad, redondeado: lo que cuesta cada unidad puesta en la tienda
   totalOriginal    Float? // monto de la línea en la moneda del documento, si no es CLP (informativo)
   movimientoId     String? // MovimientoStock creado al recibir (null si no entró)
 
@@ -924,4 +924,84 @@ enum TipoGastoImportacion {
   courier // UPS/DHL: cargo terminal, manejo, gestión aduanera
   seguro // póliza real (si no hay, Aduana presume 2 % y no se paga a nadie)
   otro
+}
+
+// ─── R-051: pizarra de la tienda (docs/15-SDD-pizarra.md) ───────────────────
+// Pantalla pública para la TV (/pizarra) que rota diapositivas (afiches, información de la
+// tienda, calendario) y muestra cronómetros de ronda. Nada aquí toca ventas ni stock.
+
+enum TipoDiapositiva {
+  afiche // una imagen subida (afiche de torneo, promoción)
+  info // información general de la tienda: título + líneas de texto
+  calendario // actividades de los próximos días (manuales + eventos de onplay.cl)
+}
+
+enum EstadoCronometro {
+  detenido
+  corriendo
+  pausado
+}
+
+model PizarraImagen {
+  id       String   @id @default(cuid())
+  tipoMime String // image/jpeg | image/png | image/webp
+  datos    Bytes    @db.MediumBlob // ≤ 16 MB; la web la achica a 1920 px antes de subirla
+  bytes    Int
+  creadoEn DateTime @default(now())
+
+  diapositivas PizarraDiapositiva[]
+}
+
+model PizarraDiapositiva {
+  id            String          @id @default(cuid())
+  tipo          TipoDiapositiva
+  titulo        String
+  texto         String?         @db.Text // info: una línea por renglón
+  imagenId      String?
+  imagen        PizarraImagen?  @relation(fields: [imagenId], references: [id])
+  duracionSeg   Int             @default(12)
+  orden         Int             @default(0)
+  activa        Boolean         @default(true)
+  // Fechas de Chile «AAAA-MM-DD»: el afiche de un torneo se muestra desde/hasta ese día.
+  desde         String?
+  hasta         String?
+  creadoEn      DateTime        @default(now())
+  actualizadoEn DateTime        @updatedAt
+
+  @@index([activa, orden])
+}
+
+model PizarraActividad {
+  id        String   @id @default(cuid())
+  titulo    String
+  juego     String?
+  // Semanal (0 = domingo … 6 = sábado) o en una fecha de Chile «AAAA-MM-DD»; una de las dos.
+  diaSemana Int?
+  fecha     String?
+  hora      String // «19:00»
+  activa    Boolean  @default(true)
+  creadoEn  DateTime @default(now())
+}
+
+model PizarraCronometro {
+  id            String           @id @default(cuid())
+  juego         String
+  titulo        String // «Ronda 3», «Top 8»…
+  duracionSeg   Int
+  estado        EstadoCronometro @default(detenido)
+  // Corriendo: la hora UTC en que llega a cero (la TV calcula el resto). Pausado/detenido: null.
+  terminaEn     DateTime?
+  // Pausado/detenido: los segundos que quedan (negativo = tiempo extra al pausar).
+  restanteSeg   Int
+  visible       Boolean          @default(true)
+  orden         Int              @default(0)
+  creadoEn      DateTime         @default(now())
+  actualizadoEn DateTime         @updatedAt
+}
+
+// Fila única (id = "unica"): datos de la tienda, juegos con su tiempo de ronda y opciones de la TV.
+model PizarraAjustes {
+  id            String   @id
+  datos         Json
+  actualizadoEn DateTime @updatedAt
 }
