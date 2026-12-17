@@ -66,7 +66,7 @@
 | R-048 | 2026-12-14 | Stock: casi todo el catálogo dice «No controla» | El dueño pide tomar como stock inicial la cantidad que ya está cargada en onplaygames.cl y onplay.cl | En producción desde 2026-12-14; pendiente probar el botón en pantalla |
 | R-049 | 2026-12-14 | Tiendas web: traer el catálogo no cambiaba el stock | El dueño pide que al traer el catálogo se actualice el stock de los productos | En producción desde 2026-12-14; la primera lectura del cron carga el stock |
 | R-050 | 2026-12-14 | Productos y Stock: no hay cómo escribir «hay N» | El dueño pide que se pueda editar el stock de un producto; hoy solo se puede sumar o restar desde Stock, y solo si ya controla | En producción desde 2026-12-14; pendiente probarlo en pantalla |
-| R-051 | 2026-12-17 | Tienda: no hay pantalla para la TV | El dueño pide una pizarra digital para la TV de la tienda: afiches, calendario, información y cronómetros de ronda, controlada desde Core | Hecho en local (rama `pizarra`); pendiente prueba en la Smart TV, staging y producción |
+| R-051 | 2026-12-17 | Tienda: no hay pantalla para la TV | El dueño pide una pizarra digital para la TV de la tienda: afiches, calendario, información y cronómetros de ronda, controlada desde Core | En staging desde 2026-12-17; pendiente prueba del panel y en la Smart TV; producción con visto bueno del dueño |
 
 ---
 
@@ -586,7 +586,7 @@
 
 ### R-051 · Pizarra de la tienda
 
-- **Fecha:** 2026-12-17. **Estado:** Hecho en local en la rama `pizarra`; **pendiente** probar en la Smart TV de la tienda, staging y producción (solo con el visto bueno del dueño). **Origen:** el dueño, con el plan `docs/Plan de trabajo Pizarra OnPlay Games.md`. Spec de lo construido: `docs/15-SDD-pizarra.md`.
+- **Fecha:** 2026-12-17. **Estado:** En staging desde 2026-12-17 (build `01a2850b…`, 17:28 UTC, `staging` = `b241424`; migración aplicada al arrancar, `/salud` ok, `/pizarra/estado` responde con la escena sembrada); **pendiente** probar el panel en pantalla y la TV en la Smart TV de la tienda; producción solo con el visto bueno del dueño. **Origen:** el dueño, con el plan `docs/Plan de trabajo Pizarra OnPlay Games.md`. Spec de lo construido: `docs/15-SDD-pizarra.md`.
 - **Qué se pidió:** una pizarra digital para la TV: escenas armadas con arrastrar y soltar (como OBS), rotación de afiches / información / calendario, cronómetros por juego y formato con los tiempos oficiales, y huincha de noticias; todo manejado desde Core con el mismo login.
 - **Decisión:** módulo dentro de Core (P6: mismo proceso y misma base). La TV es pública y solo lee: consulta `GET /pizarra/estado` cada 4 s (Hostinger no admite WebSockets entrantes) y calcula el reloj con la hora de término que manda el servidor. No toca ventas, stock ni caja, y no escribe en las tiendas (los eventos de onplay.cl se leen de la API pública del plugin, como R-042).
 - **Qué se construyó:** migración `20261217160000_r051_pizarra` (10 tablas `Pizarra*`, aditiva); reglas puras en `src/dominio/pizarra.ts` con tests (cronómetro con y sin límite, fases del reloj, `validarBloques` sobre la grilla de 16 × 9, `armarCalendario`, `armarHuincha`, juegos y escenas de partida); semilla sobre tablas vacías (5 juegos con sus formatos y «Sin límite», 4 escenas, pantalla `principal`); `src/api/rutas/pizarra.ts`; TV en `src/web/pantallas/Pizarra.tsx` + `src/web/pizarra.css` (ruta pública `/pizarra`); panel en `src/web/pantallas/admin/Pizarra.tsx` (`/admin/pizarra`, entrada «Pizarra» en la barra lateral) con armador de escenas sobre `react-grid-layout` v2 (dependencia nueva).

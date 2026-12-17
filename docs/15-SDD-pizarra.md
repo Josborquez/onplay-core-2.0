@@ -1,6 +1,6 @@
 # 15 · SDD — Pizarra de la tienda (R-051)
 
-**Estado:** construida en local en la rama `pizarra` (2026-12-17). Sin desplegar: falta probarla con la base levantada, en 1920×1080 y en el navegador de la Smart TV de la tienda; después staging y, con el visto bueno del dueño, producción.
+**Estado:** en staging desde 2026-12-17 (`core-staging.onplaygames.cl/pizarra`). Falta probar el panel en pantalla y la TV en el navegador de la Smart TV de la tienda; producción solo con el visto bueno del dueño.
 
 **Origen:** `docs/Plan de trabajo Pizarra OnPlay Games.md` (plan del dueño, 2026-12-17). Este documento describe lo construido; donde difiera del plan, manda el plan y se corrige aquí.
 
