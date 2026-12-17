@@ -927,8 +927,8 @@ enum TipoGastoImportacion {
 }
 
 // ─── R-051: pizarra de la tienda (docs/15-SDD-pizarra.md) ───────────────────
-// Pantalla pública para la TV (/pizarra) que rota diapositivas (afiches, información de la
-// tienda, calendario) y muestra cronómetros de ronda. Nada aquí toca ventas ni stock.
+// Pantalla pública para la TV (/pizarra) que dibuja la escena al aire: bloques de rotación
+// (afiches, información, calendario), cronómetros de ronda y huincha. Nada aquí toca ventas ni stock.
 
 enum TipoDiapositiva {
   afiche // una imagen subida (afiche de torneo, promoción)
@@ -950,6 +950,80 @@ model PizarraImagen {
   creadoEn DateTime @default(now())
 
   diapositivas PizarraDiapositiva[]
+  juegos       PizarraJuego[]
+}
+
+model PizarraJuego {
+  id           String         @id @default(cuid())
+  nombre       String         @unique
+  logoImagenId String?
+  logo         PizarraImagen? @relation(fields: [logoImagenId], references: [id])
+  activo       Boolean        @default(true)
+  orden        Int            @default(0)
+  creadoEn     DateTime       @default(now())
+
+  formatos    PizarraFormato[]
+  cronometros PizarraCronometro[]
+}
+
+model PizarraFormato {
+  id      String       @id @default(cuid())
+  juegoId String
+  juego   PizarraJuego @relation(fields: [juegoId], references: [id], onDelete: Cascade)
+  nombre  String
+  minutos Int? // null = sin límite: el reloj cuenta hacia arriba
+  aviso   String? // lo que la TV avisa al llegar a cero («5 turnos extra»)
+  orden   Int          @default(0)
+
+  cronometros PizarraCronometro[]
+
+  @@index([juegoId, orden])
+}
+
+model PizarraCronometro {
+  id            String           @id @default(cuid())
+  juegoId       String?
+  juego         PizarraJuego?    @relation(fields: [juegoId], references: [id], onDelete: SetNull)
+  formatoId     String?
+  formato       PizarraFormato?  @relation(fields: [formatoId], references: [id], onDelete: SetNull)
+  // Copias al crear: el reloj sigue igual aunque después editen o borren el juego o el formato.
+  juegoNombre   String
+  formatoNombre String
+  aviso         String?
+  sinLimite     Boolean          @default(false)
+  titulo        String // «Ronda 3», «Top 8»…
+  duracionSeg   Int // 0 si es sin límite
+  estado        EstadoCronometro @default(detenido)
+  // Corriendo: la hora UTC en que llega a cero (la TV calcula el resto); sin límite, la hora en que partió.
+  terminaEn     DateTime?
+  // Pausado/detenido: segundos que quedan (negativo = tiempo extra); sin límite, los transcurridos.
+  restanteSeg   Int
+  visible       Boolean          @default(true)
+  orden         Int              @default(0)
+  creadoEn      DateTime         @default(now())
+  actualizadoEn DateTime         @updatedAt
+}
+
+model PizarraEscena {
+  id            String   @id @default(cuid())
+  nombre        String
+  // [{ id, tipo, x, y, w, h, opciones }] sobre una grilla de 16 × 9 (validarBloques del dominio).
+  bloques       Json
+  orden         Int      @default(0)
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  pantallas PizarraPantalla[]
+}
+
+// Cada TV con su escena al aire. Por ahora una sola fila, clave «principal».
+model PizarraPantalla {
+  id            String         @id @default(cuid())
+  clave         String         @unique
+  nombre        String
+  escenaId      String?
+  escena        PizarraEscena? @relation(fields: [escenaId], references: [id], onDelete: SetNull)
+  actualizadoEn DateTime       @updatedAt
 }
 
 model PizarraDiapositiva {
@@ -971,6 +1045,17 @@ model PizarraDiapositiva {
   @@index([activa, orden])
 }
 
+// Textos de la huincha.
+model PizarraAviso {
+  id       String   @id @default(cuid())
+  texto    String   @db.Text
+  activo   Boolean  @default(true)
+  orden    Int      @default(0)
+  desde    String?
+  hasta    String?
+  creadoEn DateTime @default(now())
+}
+
 model PizarraActividad {
   id        String   @id @default(cuid())
   titulo    String
@@ -983,23 +1068,7 @@ model PizarraActividad {
   creadoEn  DateTime @default(now())
 }
 
-model PizarraCronometro {
-  id            String           @id @default(cuid())
-  juego         String
-  titulo        String // «Ronda 3», «Top 8»…
-  duracionSeg   Int
-  estado        EstadoCronometro @default(detenido)
-  // Corriendo: la hora UTC en que llega a cero (la TV calcula el resto). Pausado/detenido: null.
-  terminaEn     DateTime?
-  // Pausado/detenido: los segundos que quedan (negativo = tiempo extra al pausar).
-  restanteSeg   Int
-  visible       Boolean          @default(true)
-  orden         Int              @default(0)
-  creadoEn      DateTime         @default(now())
-  actualizadoEn DateTime         @updatedAt
-}
-
-// Fila única (id = "unica"): datos de la tienda, juegos con su tiempo de ronda y opciones de la TV.
+// Fila única (id = "unica"): nombre y logo de la tienda y opciones de la TV.
 model PizarraAjustes {
   id            String   @id
   datos         Json

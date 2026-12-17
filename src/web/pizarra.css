@@ -1,0 +1,620 @@
+/* R-051 — Pantalla de la TV (/pizarra). CSS plano con prefijo pz-: la TV no usa el sistema del
+   backoffice. Pensado para el Chrome antiguo de una Smart TV: sin `inset`, `aspect-ratio`, `gap`
+   en flex, container queries, `:has()`, `dvh` ni `color-mix`. Solo se animan transform y opacity.
+   Los tamaños de letra los fija Pizarra.tsx por bloque (font-size en px según la medida del
+   bloque); aquí todo va en `em` o en `--pz-u` (1 % del lado menor del bloque). */
+
+.pz-raiz {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: #170a2b;
+  background-image: radial-gradient(ellipse at 20% 0%, #3a1763 0%, #1f0d3a 45%, #170a2b 100%);
+  color: #f7effd;
+  font-family: 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  line-height: 1.2;
+  -webkit-user-select: none;
+  user-select: none;
+  z-index: 1;
+}
+
+.pz-raiz *,
+.pz-raiz *::before,
+.pz-raiz *::after {
+  box-sizing: border-box;
+}
+
+.pz-sin-cursor,
+.pz-sin-cursor * {
+  cursor: none !important;
+}
+
+/* ---------- portada (cargando / sin escena) ---------- */
+
+.pz-portada {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 5vmin;
+}
+
+.pz-portada .pz-marca {
+  font-size: 11vmin;
+}
+
+.pz-portada-texto {
+  margin-top: 3vmin;
+  font-size: 3.6vmin;
+  color: #c3b0da;
+}
+
+.pz-marca {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ff5fae;
+  text-shadow: 0 0 0.6em rgba(255, 79, 163, 0.35);
+}
+
+.pz-marca-bloque {
+  font-size: calc(var(--pz-u) * 12);
+  text-align: center;
+  padding: 0 calc(var(--pz-u) * 4);
+}
+
+/* ---------- esquina: sin conexión y sonido ---------- */
+
+.pz-esquina {
+  position: absolute;
+  top: 1.2vmin;
+  right: 1.2vmin;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  font-size: 1.7vmin;
+}
+
+.pz-esquina > * {
+  margin-left: 1vmin;
+}
+
+.pz-sin-red {
+  padding: 0.35em 0.8em;
+  border-radius: 1em;
+  background: rgba(23, 10, 43, 0.8);
+  color: #ffb020;
+}
+
+.pz-boton-sonido {
+  padding: 0.4em 0.9em;
+  border: 1px solid rgba(255, 95, 174, 0.6);
+  border-radius: 1em;
+  background: rgba(23, 10, 43, 0.8);
+  color: #ffc3e0;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* ---------- grilla y bloques ---------- */
+
+.pz-grilla {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+}
+
+.pz-bloque {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pz-capa {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.pz-centro {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- rotación ---------- */
+
+.pz-entrar {
+  animation: pz-entrar 0.9s ease both;
+}
+
+.pz-salir {
+  animation: pz-salir 0.9s ease both;
+}
+
+@keyframes pz-entrar {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pz-salir {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.pz-afiche {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #170a2b;
+}
+
+/* El mismo afiche, agrandado y difuminado, rellena lo que la imagen centrada deja libre. */
+.pz-afiche-fondo {
+  position: absolute;
+  top: -8%;
+  left: -8%;
+  width: 116%;
+  height: 116%;
+  background-size: cover;
+  background-position: center;
+  -webkit-filter: blur(28px) brightness(0.5) saturate(1.2);
+  filter: blur(28px) brightness(0.5) saturate(1.2);
+}
+
+.pz-afiche-imagen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* ---------- imagen ---------- */
+
+.pz-imagen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.pz-imagen-llenar {
+  object-fit: cover;
+}
+
+.pz-imagen-ajustar {
+  object-fit: contain;
+}
+
+/* ---------- información ---------- */
+
+.pz-info {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1em 1.6em;
+  overflow: hidden;
+}
+
+.pz-info-titulo {
+  margin: 0 0 0.5em;
+  font-size: 1.7em;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #ff5fae;
+}
+
+.pz-info-lineas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pz-info-lineas li {
+  padding: 0.28em 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  line-height: 1.25;
+}
+
+.pz-info-lineas li:last-child {
+  border-bottom: 0;
+}
+
+.pz-info-lineas b {
+  margin-right: 0.6em;
+  font-weight: 700;
+  color: #ff9ccb;
+}
+
+/* ---------- calendario ---------- */
+
+.pz-calendario {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0.7em;
+  overflow: hidden;
+}
+
+.pz-calendario-titulo {
+  flex: none;
+  margin: 0 0 0.4em 0.2em;
+  font-size: 1.6em;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #ff5fae;
+}
+
+.pz-calendario-dias {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  grid-gap: 0.5em;
+  gap: 0.5em;
+}
+
+.pz-dia {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 0.6em;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pz-dia-cabeza {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.45em 0.6em;
+  background: rgba(255, 255, 255, 0.07);
+  white-space: nowrap;
+}
+
+.pz-dia-nombre {
+  font-size: 1.1em;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pz-dia-fecha {
+  margin-left: 0.5em;
+  font-size: 0.85em;
+  color: #c3b0da;
+}
+
+.pz-dia-hoy {
+  border-color: #ff5fae;
+  background: rgba(255, 95, 174, 0.14);
+}
+
+.pz-dia-hoy .pz-dia-cabeza {
+  background: #ff4fa3;
+  color: #230a3a;
+}
+
+.pz-dia-hoy .pz-dia-fecha {
+  color: #4a1239;
+}
+
+.pz-dia-items {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0.5em 0.6em;
+}
+
+.pz-dia-nada {
+  display: block;
+  padding-top: 0.3em;
+  font-size: 0.9em;
+  color: #8f7cab;
+}
+
+.pz-item {
+  margin-bottom: 0.55em;
+  padding-left: 0.5em;
+  border-left: 0.18em solid #ff5fae;
+}
+
+.pz-item-hora {
+  display: block;
+  font-size: 0.85em;
+  font-weight: 700;
+  color: #ff9ccb;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+.pz-item-titulo {
+  display: block;
+  font-weight: 700;
+  line-height: 1.15;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.pz-item-detalle {
+  display: block;
+  font-size: 0.78em;
+  color: #c3b0da;
+}
+
+/* ---------- cronómetro ---------- */
+
+.pz-crono {
+  position: absolute;
+  top: calc(var(--pz-u) * 2);
+  left: calc(var(--pz-u) * 2);
+  right: calc(var(--pz-u) * 2);
+  bottom: calc(var(--pz-u) * 2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0.6em 0.8em;
+  overflow: hidden;
+  text-align: center;
+  border-radius: 0.9em;
+  background: rgba(255, 255, 255, 0.06);
+  border: 0.14em solid rgba(255, 255, 255, 0.1);
+}
+
+.pz-crono-cabeza {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+}
+
+.pz-crono-logo {
+  display: block;
+  height: 2.6em;
+  max-width: 80%;
+  object-fit: contain;
+}
+
+.pz-crono-juego {
+  font-size: 1.35em;
+  font-weight: 800;
+  color: #ff5fae;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pz-crono-formato {
+  margin-top: 0.25em;
+  font-size: 0.85em;
+  color: #c3b0da;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pz-crono-titulo {
+  margin-top: 0.3em;
+  font-size: 1.25em;
+  font-weight: 700;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pz-crono-reloj {
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+.pz-crono-pie {
+  font-size: 1.05em;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #c3b0da;
+  max-width: 100%;
+}
+
+.pz-crono-espera .pz-crono-reloj {
+  color: #b7a3d0;
+}
+
+.pz-crono-pausa .pz-crono-reloj {
+  opacity: 0.6;
+}
+
+.pz-crono-final {
+  border-color: #ffb020;
+}
+
+.pz-crono-final .pz-crono-reloj {
+  color: #ffb020;
+}
+
+.pz-crono-fin {
+  border-color: #ff4d5e;
+  background: rgba(255, 77, 94, 0.13);
+}
+
+.pz-crono-fin .pz-crono-reloj,
+.pz-crono-fin .pz-crono-pie {
+  color: #ff5c6c;
+}
+
+/* ---------- huincha ---------- */
+
+.pz-huincha {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  background: #ff4fa3;
+  color: #230a3a;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pz-huincha-pista {
+  flex: none;
+  display: inline-block;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.pz-huincha-corre {
+  animation-name: pz-correr;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes pz-correr {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.pz-huincha-unidad,
+.pz-huincha-texto {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.pz-huincha-punto {
+  display: inline-block;
+  margin: 0 0.7em;
+  font-style: normal;
+  font-weight: 800;
+  color: #6b1650;
+}
+
+/* ---------- hora y logo ---------- */
+
+.pz-horalogo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0.15em 0.4em;
+}
+
+.pz-horalogo-fila {
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.pz-horalogo-columna {
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+
+.pz-horalogo-marca {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.pz-horalogo-columna .pz-horalogo-marca {
+  margin-bottom: 0.35em;
+}
+
+.pz-horalogo-logo {
+  display: block;
+  height: 1.5em;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.pz-horalogo-nombre {
+  font-size: 0.6em;
+  line-height: 1.1;
+}
+
+.pz-horalogo-hora {
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+}
+
+.pz-horalogo-fila .pz-horalogo-hora {
+  align-items: flex-end;
+  margin-left: 0.4em;
+}
+
+.pz-horalogo-columna .pz-horalogo-hora {
+  align-items: center;
+}
+
+.pz-horalogo-hora strong {
+  font-size: 1em;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+.pz-horalogo-hora small {
+  margin-top: 0.25em;
+  font-size: 0.28em;
+  color: #c3b0da;
+  white-space: nowrap;
+}

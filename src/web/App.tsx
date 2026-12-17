@@ -16,6 +16,8 @@ import { Entrar } from './pantallas/Entrar.js';
 import { MisVentas } from './pantallas/MisVentas.js';
 import { Eventos } from './pantallas/Eventos.js';
 import { Mostrador } from './pantallas/Mostrador.js';
+import { Pizarra } from './pantallas/Pizarra.js';
+import { PizarraAdmin } from './pantallas/admin/Pizarra.js';
 import { AltaSnack } from './pantallas/admin/AltaSnack.js';
 import { Auditoria } from './pantallas/admin/Auditoria.js';
 import { Clientes } from './pantallas/admin/Clientes.js';
@@ -128,6 +130,7 @@ export function App() {
           <Route path="/entrar" element={<Entrar />} />
           <Route path="/recuperar" element={<Recuperar />} /> {/* R-032 */}
           <Route path="/restablecer" element={<Restablecer />} /> {/* R-032 */}
+          <Route path="/pizarra" element={<Pizarra />} /> {/* R-051: la TV, pública y sin armazón */}
           <Route
             path="/"
             element={
@@ -182,6 +185,7 @@ export function App() {
           <Route path="/admin/compras" element={admin(<Compras />)} /> {/* E6 V25 */}
           <Route path="/admin/compras/nueva" element={admin(<CompraNueva />)} /> {/* E6 V26 */}
           <Route path="/admin/compras/:id" element={admin(<CompraDetalle />)} /> {/* E6 V27 */}
+          <Route path="/admin/pizarra" element={admin(<PizarraAdmin />, 'vendedor')} /> {/* R-051: cronómetros vendedor+; el resto lo limita la pantalla */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

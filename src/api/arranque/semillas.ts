@@ -1,6 +1,7 @@
 // Semillas obligatorias (02-SDD §4.3, 03 §5.3, 04 §6.3, 06 §8.2). Idempotentes: el arranque las
 // corre siempre (10-SDD §5.1 paso 4, P10) y `npm run seed` / `POST /admin/sembrar` las reutilizan.
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { ESCENAS_DE_PARTIDA, JUEGOS_DE_PARTIDA } from '@onplay/dominio';
 
 const CANALES = [
   { id: 'onplay_cl', nombre: 'onplay.cl', tipo: 'woocommerce', urlBase: 'https://onplay.cl' },
@@ -110,5 +111,31 @@ export async function sembrar(prisma: PrismaClient): Promise<ResumenSemillas> {
     create: { clave: 'venta', anio: anioCorrelativo, ultimo: 0 },
   });
 
+  await sembrarPizarra(prisma);
+
   return { canales: CANALES.length, categorias: CATEGORIAS.length, ubicaciones: UBICACIONES.length, anioCorrelativo };
+}
+
+/**
+ * R-051 — pizarra: juegos con sus tiempos oficiales, las cuatro escenas de partida y la pantalla
+ * «principal». Solo siembra sobre tablas vacías: lo que el encargado edite o borre no vuelve.
+ */
+async function sembrarPizarra(prisma: PrismaClient) {
+  if ((await prisma.pizarraJuego.count()) === 0) {
+    for (const [i, j] of JUEGOS_DE_PARTIDA.entries()) {
+      await prisma.pizarraJuego.create({
+        data: { nombre: j.nombre, orden: i + 1, formatos: { create: j.formatos.map((f, n) => ({ ...f, orden: n + 1 })) } },
+      });
+    }
+  }
+  if ((await prisma.pizarraEscena.count()) === 0) {
+    for (const [i, e] of ESCENAS_DE_PARTIDA.entries()) {
+      await prisma.pizarraEscena.create({ data: { nombre: e.nombre, orden: i + 1, bloques: e.bloques as unknown as Prisma.InputJsonValue } });
+    }
+  }
+  const pantalla = await prisma.pizarraPantalla.upsert({ where: { clave: 'principal' }, update: {}, create: { clave: 'principal', nombre: 'Principal' } });
+  if (!pantalla.escenaId) {
+    const primera = await prisma.pizarraEscena.findFirst({ orderBy: [{ orden: 'asc' }, { creadoEn: 'asc' }], select: { id: true } });
+    if (primera) await prisma.pizarraPantalla.update({ where: { id: pantalla.id }, data: { escenaId: primera.id } });
+  }
 }

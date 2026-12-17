@@ -32,6 +32,7 @@ const ACCESOS: Grupo[] = [
   { id: 'mostrador', etiqueta: 'Mostrador', icono: 'mostrador', rol: 'vendedor', a: '/' },
   { id: 'mis-ventas', etiqueta: 'Mis ventas', icono: 'misVentas', rol: 'vendedor', a: '/mis-ventas' },
   { id: 'eventos', etiqueta: 'Eventos', icono: 'eventos', rol: 'vendedor', a: '/eventos' }, // R-042
+  { id: 'pizarra', etiqueta: 'Pizarra', icono: 'pizarra', rol: 'vendedor', a: '/admin/pizarra' }, // R-051
 ];
 
 const GRUPOS: Grupo[] = [

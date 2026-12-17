@@ -39,7 +39,8 @@
     "fastify-plugin": "^5.0.1",
     "node-cron": "^4.6.0",
     "nodemailer": "^10.6.3",
-    "pdfjs-dist": "^4.10.38"
+    "pdfjs-dist": "^4.10.38",
+    "react-grid-layout": "^2.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",

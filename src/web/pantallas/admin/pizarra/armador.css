@@ -1,0 +1,33 @@
+/* R-051 — Armador de escenas: ajustes sobre los estilos de react-grid-layout con los tokens de Core. */
+.armador-pizarra .react-grid-item {
+  touch-action: none;
+  cursor: grab;
+}
+.armador-pizarra .react-grid-item.react-draggable-dragging {
+  cursor: grabbing;
+}
+.armador-pizarra .react-grid-item.react-grid-placeholder {
+  background: var(--ac);
+  opacity: 0.18;
+  border-radius: 6px;
+}
+/* La manilla de estirar siempre a la vista (en tablet no hay «hover») y de tamaño táctil. */
+.armador-pizarra .react-grid-item > .react-resizable-handle {
+  width: 24px;
+  height: 24px;
+  opacity: 1;
+  right: 0;
+  bottom: 0;
+  cursor: se-resize;
+  background: none;
+}
+.armador-pizarra .react-grid-item > .react-resizable-handle::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--lab2);
+  border-bottom: 2px solid var(--lab2);
+}

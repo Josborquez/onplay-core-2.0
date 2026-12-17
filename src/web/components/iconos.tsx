@@ -6,6 +6,7 @@ export type NombreIcono =
   | 'mostrador'
   | 'misVentas'
   | 'eventos'
+  | 'pizarra'
   | 'inventario'
   | 'compras'
   | 'ventas'
@@ -42,6 +43,14 @@ const TRAZOS: Record<NombreIcono, ReactNode> = {
     <>
       <rect x="3" y="5" width="18" height="16" rx="2" />
       <path d="M3 10h18M8 3v4M16 3v4M12 13.5l1.1 2.2 2.4.3-1.8 1.7.5 2.3-2.2-1.2-2.2 1.2.5-2.3-1.8-1.7 2.4-.3z" />
+    </>
+  ),
+  pizarra: (
+    <>
+      <rect x="2.5" y="4" width="19" height="13" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+      <circle cx="12" cy="10.5" r="3.2" />
+      <path d="M12 8.8v1.9l1.2.8" />
     </>
   ),
   misVentas: (
