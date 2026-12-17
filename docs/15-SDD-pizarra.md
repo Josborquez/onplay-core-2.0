@@ -1,6 +1,6 @@
 # 15 · SDD — Pizarra de la tienda (R-051)
 
-**Estado:** en staging desde 2026-12-17 (`core-staging.onplaygames.cl/pizarra`). Falta probar el panel en pantalla y la TV en el navegador de la Smart TV de la tienda; producción solo con el visto bueno del dueño.
+**Estado:** en producción desde 2026-12-17 (`core.onplaygames.cl/pizarra`), tras pasar por staging el mismo día. Falta probar el panel en pantalla y la TV en el navegador de la Smart TV de la tienda.
 
 **Origen:** `docs/Plan de trabajo Pizarra OnPlay Games.md` (plan del dueño, 2026-12-17). Este documento describe lo construido; donde difiera del plan, manda el plan y se corrige aquí.
 
